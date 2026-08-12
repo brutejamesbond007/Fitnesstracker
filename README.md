@@ -8,6 +8,30 @@ The application combines workout tracking, body-metric monitoring,
 progress visualization, database persistence, and PDF reporting into a
 single desktop application.
 
+## Application Screenshots
+
+### Workout Tracker
+
+The Workout Tracker provides a centralized interface for recording and
+reviewing gym sessions, cardio workouts, strength training, hold training,
+and exercise progress.
+
+![FitnessTracker Workout Tracker](resources/screenshots/WorkoutTracker.png)
+
+### Body Metrics
+
+The Body Metrics section allows users to record body-composition
+measurements from multiple smart scales and visualize changes over time.
+
+![FitnessTracker Body Metrics](resources/screenshots/BodyMetrics.png)
+
+## System Architecture
+
+FitnessTracker uses a modular architecture separating application models,
+database access, user-interface components, progress visualization, and
+report generation.
+
+![FitnessTracker UML Diagram](uml/FitnessTracker.png)
 ## Features
 
 ### Workout Tracking
