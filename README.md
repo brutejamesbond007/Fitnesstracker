@@ -16,7 +16,7 @@ The Workout Tracker provides a centralized interface for recording and
 reviewing gym sessions, cardio workouts, strength training, hold training,
 and exercise progress.
 
-![FitnessTracker Workout Tracker](resources/screenshots/WorkoutTracker.png)
+![FitnessTracker Workout Tracker](resources/screenshots/WorkOutTracker.png)
 
 ### Body Metrics
 
