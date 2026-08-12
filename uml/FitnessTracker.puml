@@ -1,0 +1,698 @@
+@startuml FitnessTracker
+
+title Fitness Tracker - Updated Class Diagram
+
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+
+' ============================================================
+' PRESENTATION LAYER
+' ============================================================
+
+package "Presentation Layer" {
+
+    class FitnessTrackerGUI {
+        - workoutDAO : WorkoutDAO
+        - gymSessionDAO : GymSessionDAO
+        - weightTrainingDAO : WeightTrainingDAO
+        - holdTrainingDAO : HoldTrainingDAO
+        - bodyMetricsDAO : BodyMetricsDAO
+
+        - barChartPanel : ProgressChartPanel
+        - lineChartPanel : ProgressChartPanel
+        - machineComparisonPanel : MachineComparisonPanel
+        - weightProgressPanel : WeightProgressPanel
+        - holdProgressPanel : HoldProgressPanel
+
+        + FitnessTrackerGUI()
+        + main(args : String[]) : void
+
+        - saveWorkout() : void
+        - updateSelectedWorkout() : void
+        - deleteSelectedWorkout() : void
+
+        - saveManualGymSession() : void
+        - checkIntoGym() : void
+        - checkOutOfGym() : void
+
+        - saveWeightTraining() : void
+        - updateSelectedWeightTraining() : void
+        - deleteSelectedWeightTraining() : void
+
+        - saveHoldTraining() : void
+
+        - exportDailyWorkoutReport() : void
+
+        - refreshGraphs() : void
+        - refreshWorkoutTable() : void
+        - refreshGymSessions() : void
+        - refreshWeightTrainingTable() : void
+        - refreshHoldTrainingTable() : void
+    }
+
+
+    class BodyMetricsPanel {
+        - bodyMetricsDAO : BodyMetricsDAO
+
+        - selectedBodyMetrics : BodyMetrics
+
+        - scaleSourceBox : JComboBox
+        - historyScaleBox : JComboBox
+
+        - historyRecordsPanel : JPanel
+
+        - progressPanel : BodyMetricsProgressPanel
+
+        + BodyMetricsPanel(bodyMetricsDAO : BodyMetricsDAO)
+
+        + refreshAllBodyMetrics() : void
+
+        - createInputPanel() : JPanel
+        - createHistoryPanel() : JPanel
+        - createHistoryAndProgressPanel() : JPanel
+        - createBodyMetricsRecordPanel(metrics : BodyMetrics) : JPanel
+
+        - updateScaleMode() : void
+
+        - saveBodyMetrics() : void
+        - updateSelectedBodyMetrics() : void
+        - deleteSelectedBodyMetrics() : void
+
+        - viewBodyMetricsByDate() : void
+        - loadBodyMetricsIntoForm(metrics : BodyMetrics) : void
+
+        - exportBodyMetricsReport(viewMode : String) : void
+    }
+}
+
+
+' ============================================================
+' MODEL LAYER
+' ============================================================
+
+package "Model Layer" {
+
+    class Workout {
+        - workoutId : int
+        - workoutDate : LocalDate
+        - totalCalories : int
+    }
+
+
+    class GymSession {
+        - sessionId : int
+        - sessionDate : LocalDate
+        - checkIn : LocalTime
+        - checkOut : LocalTime
+
+        + getFormattedCheckIn() : String
+        + getFormattedCheckOut() : String
+    }
+
+
+    class WeightTraining {
+        - detailId : int
+        - workoutDate : LocalDate
+        - exercise : String
+        - equipment : String
+
+        - leftWeight : double
+        - rightWeight : double
+        - barWeight : double
+        - totalWeight : double
+
+        - assistanceWeight : double
+        - bandResistance : String
+
+        - sets : int
+        - reps : int
+
+        + isWeights() : boolean
+        + isCableMachine() : boolean
+        + isAssistedMachine() : boolean
+        + isResistanceBand() : boolean
+        + isBodyWeight() : boolean
+    }
+
+
+    class HoldTraining {
+        - detailId : int
+        - workoutDate : LocalDate
+        - exercise : String
+        - minutes : int
+        - seconds : int
+        - sets : int
+
+        + getFormattedTotalTime() : String
+    }
+
+
+    class BodyMetrics {
+        - metricId : int
+
+        - measurementDate : LocalDate
+
+        - scaleSource : String
+
+        - weight : double
+        - bmi : double
+
+        - bodyFatPercent : double
+        - muscleRatePercent : double
+
+        - leanBodyMass : double
+
+        - subcutaneousFatPercent : double
+        - visceralFat : double
+
+        - bodyWaterPercent : double
+        - skeletalMuscleRatePercent : double
+
+        - muscleMass : double
+        - boneMass : double
+
+        - proteinPercent : double
+
+        - basalMetabolism : int
+        - bodyAge : int
+
+        - bodyFatMass : double
+        - waterContent : double
+        - proteinMass : double
+
+        - standardWeight : double
+
+        - obesityLevel : String
+        - bodyType : String
+
+        + getMetricId() : int
+        + getMeasurementDate() : LocalDate
+        + getScaleSource() : String
+
+        + getWeight() : double
+        + getBmi() : double
+
+        + getBodyFatPercent() : double
+        + getMuscleRatePercent() : double
+
+        + getLeanBodyMass() : double
+
+        + getSubcutaneousFatPercent() : double
+        + getVisceralFat() : double
+
+        + getBodyWaterPercent() : double
+        + getSkeletalMuscleRatePercent() : double
+
+        + getMuscleMass() : double
+        + getBoneMass() : double
+
+        + getProteinPercent() : double
+
+        + getBasalMetabolism() : int
+        + getBodyAge() : int
+
+        + getBodyFatMass() : double
+        + getWaterContent() : double
+        + getProteinMass() : double
+
+        + getStandardWeight() : double
+
+        + getObesityLevel() : String
+        + getBodyType() : String
+    }
+}
+
+
+' ============================================================
+' DATA ACCESS LAYER
+' ============================================================
+
+package "Data Access Layer - DAO" {
+
+    class WorkoutDAO {
+        + saveWorkout()
+        + updateCardioDetail()
+        + deleteCardioDetail()
+
+        + getWorkoutDetailsForDate()
+        + getTotalCaloriesForDate()
+
+        + mergeDuplicateExercises()
+        + clearAllWorkouts()
+    }
+
+
+    class GymSessionDAO {
+        + saveSession()
+        + checkIn()
+        + checkOut()
+        + deleteSession()
+
+        + getAllSessions()
+        + getActiveSessionId()
+    }
+
+
+    class WeightTrainingDAO {
+        + saveWeightTraining()
+        + updateWeightTraining()
+        + deleteWeightTraining()
+
+        + getWeightTrainingByDate()
+        + getAllWeightTraining()
+
+        + getWeightProgress()
+        + getExerciseNames()
+    }
+
+
+    class HoldTrainingDAO {
+        + saveHoldTraining()
+        + updateHoldTraining()
+        + deleteHoldTraining()
+
+        + getHoldTrainingByDate()
+        + getAllHoldTraining()
+    }
+
+
+    class BodyMetricsDAO {
+
+        + saveBodyMetrics(metrics : BodyMetrics) : boolean
+
+        + updateBodyMetrics(metrics : BodyMetrics) : boolean
+
+        + deleteBodyMetrics(metricId : int) : boolean
+
+        + getBodyMetricsByDateAndScale(date : LocalDate, scale : String) : BodyMetrics
+
+        + getBodyMetricsByDate(date : LocalDate) : List
+
+        + getAllBodyMetrics() : List
+
+        + getBodyMetricsByScale(scale : String) : List
+
+        + getBodyMetricsBetweenDates(start : LocalDate, end : LocalDate) : List
+
+        + getBodyMetricsBetweenDatesForScale(start : LocalDate, end : LocalDate, scale : String) : List
+
+        + getBodyMetricsCount() : int
+
+        - createBodyMetrics(resultSet : ResultSet) : BodyMetrics
+
+        - setBodyMetricsParameters(statement : PreparedStatement, metrics : BodyMetrics) : void
+    }
+}
+
+
+' ============================================================
+' VISUALIZATION LAYER
+' ============================================================
+
+package "Visualization Layer" {
+
+    class ProgressChartPanel {
+        + setData()
+        + paintComponent()
+    }
+
+
+    class MachineComparisonPanel {
+        + refreshMachines()
+        + paintComponent()
+    }
+
+
+    class WeightProgressPanel {
+        + loadExercises()
+        + paintComponent()
+    }
+
+
+    class HoldProgressPanel {
+        + loadExercises()
+        + paintComponent()
+    }
+
+
+    class BodyMetricsProgressPanel {
+
+        - bodyMetricsDAO : BodyMetricsDAO
+
+        - metricBox : JComboBox
+        - scaleBox : JComboBox
+        - viewBox : JComboBox
+
+        - chartPanel : MetricsChartPanel
+
+        + BodyMetricsProgressPanel(bodyMetricsDAO : BodyMetricsDAO)
+
+        + refreshChart() : void
+
+        - updateScaleAvailability() : void
+
+        - isStarfitOnlyMetric(metric : String) : boolean
+
+        - createPoints(records : List, metric : String, view : String) : List
+
+        - createWeeklyPoints(records : List, metric : String) : List
+
+        - createMonthlyPoints(records : List, metric : String) : List
+
+        - createYearlyPoints(records : List, metric : String) : List
+
+        - averageGroups(grouped : Map) : List
+
+        - getMetricValue(record : BodyMetrics, metric : String) : double
+    }
+
+
+    class MetricsChartPanel {
+
+        - metric : String
+        - selectedScale : String
+        - view : String
+
+        - series : List
+
+        - setData()
+        - drawSeries()
+        - shouldDrawLabel()
+        - paintComponent()
+    }
+}
+
+
+' ============================================================
+' REPORTING LAYER
+' ============================================================
+
+package "Reporting Layer" {
+
+    class WorkoutPDFExporter {
+
+        - workoutDAO : WorkoutDAO
+        - gymSessionDAO : GymSessionDAO
+        - weightTrainingDAO : WeightTrainingDAO
+        - holdTrainingDAO : HoldTrainingDAO
+
+        + exportDailyWorkout(date : LocalDate) : File
+
+        - writeGymSection()
+        - writeCardioSection()
+        - writeStrengthSection()
+        - writeHoldSection()
+        - writeDailySummary()
+    }
+
+
+    class BodyMetricsPDFExporter {
+
+        - bodyMetricsDAO : BodyMetricsDAO
+
+        - document : PDDocument
+        - page : PDPage
+        - contentStream : PDPageContentStream
+
+        + BodyMetricsPDFExporter(bodyMetricsDAO : BodyMetricsDAO)
+
+        + exportBodyMetricsReport(viewMode : String) : File
+
+        - writeLatestMeasurements(records : List) : void
+
+        - writeMeasurementHistory(records : List) : void
+
+        - writeProgressCharts(records : List, viewMode : String) : void
+
+        - buildSeriesForMetric() : List
+
+        - buildWeeklyPoints() : List
+
+        - buildMonthlyPoints() : List
+
+        - buildYearlyPoints() : List
+
+        - averageGroupedPoints() : List
+
+        - drawChartPage() : void
+
+        - drawSeries() : void
+    }
+}
+
+
+' ============================================================
+' DATABASE
+' ============================================================
+
+class "MySQL Database\nfitness_tracker" as DB
+
+
+class "cardio_workout" as CardioWorkoutTable
+
+class "cardio_detail" as CardioDetailTable
+
+class "gym_session" as GymSessionTable
+
+class "weight_workout" as WeightWorkoutTable
+
+class "weight_detail" as WeightDetailTable
+
+class "hold_training" as HoldTrainingTable
+
+class "body_metrics" as BodyMetricsTable {
+    metric_id : INT <<PK>>
+
+    measurement_date : DATE
+
+    scale_source : VARCHAR
+
+    weight : DECIMAL
+    bmi : DECIMAL
+
+    body_fat_percent : DECIMAL
+    muscle_rate_percent : DECIMAL
+
+    lean_body_mass : DECIMAL
+
+    subcutaneous_fat_percent : DECIMAL
+    visceral_fat : DECIMAL
+
+    body_water_percent : DECIMAL
+    skeletal_muscle_rate_percent : DECIMAL
+
+    muscle_mass : DECIMAL
+    bone_mass : DECIMAL
+
+    protein_percent : DECIMAL
+
+    basal_metabolism : INT
+    body_age : INT
+
+    body_fat_mass : DECIMAL
+    water_content : DECIMAL
+    protein_mass : DECIMAL
+
+    standard_weight : DECIMAL
+
+    obesity_level : VARCHAR
+    body_type : VARCHAR
+}
+
+
+note right of BodyMetricsTable
+Unique constraint:
+measurement_date +
+scale_source
+
+Allows:
+08-12-2026 Starfit
+08-12-2026 FITINDEX
+
+Prevents duplicate
+same-date / same-scale
+records.
+end note
+
+
+' ============================================================
+' OUTPUT DIRECTORIES
+' ============================================================
+
+class "WorkoutRecords/" as WorkoutRecords
+
+class "BodyMetricsRecords/" as BodyMetricsRecords
+
+
+' ============================================================
+' GUI RELATIONSHIPS
+' ============================================================
+
+FitnessTrackerGUI --> WorkoutDAO
+
+FitnessTrackerGUI --> GymSessionDAO
+
+FitnessTrackerGUI --> WeightTrainingDAO
+
+FitnessTrackerGUI --> HoldTrainingDAO
+
+FitnessTrackerGUI --> BodyMetricsDAO
+
+
+FitnessTrackerGUI *-- BodyMetricsPanel
+
+
+FitnessTrackerGUI *-- ProgressChartPanel
+
+FitnessTrackerGUI *-- MachineComparisonPanel
+
+FitnessTrackerGUI *-- WeightProgressPanel
+
+FitnessTrackerGUI *-- HoldProgressPanel
+
+
+' ============================================================
+' BODY METRICS PRESENTATION
+' ============================================================
+
+BodyMetricsPanel --> BodyMetricsDAO
+
+BodyMetricsPanel --> BodyMetrics
+
+BodyMetricsPanel *-- BodyMetricsProgressPanel
+
+BodyMetricsPanel --> BodyMetricsPDFExporter
+
+
+note right of BodyMetricsPanel
+Scale selector:
+- Starfit
+- FITINDEX
+
+History:
+stacked record cards
+
+Shared fields are displayed
+for both scales.
+
+Starfit-only fields are
+hidden for FITINDEX.
+end note
+
+
+' ============================================================
+' BODY METRICS PROGRESS
+' ============================================================
+
+BodyMetricsProgressPanel --> BodyMetricsDAO
+
+BodyMetricsProgressPanel *-- MetricsChartPanel
+
+
+note right of BodyMetricsProgressPanel
+Progress views:
+- Weekly
+- Monthly
+- Yearly
+
+Scale views:
+- All Scales
+- Starfit
+- FITINDEX
+
+Shared metrics can compare
+Starfit and FITINDEX.
+
+Starfit-only metrics
+automatically use Starfit.
+end note
+
+
+' ============================================================
+' DAO -> MODEL
+' ============================================================
+
+WorkoutDAO --> Workout
+
+GymSessionDAO --> GymSession
+
+WeightTrainingDAO --> WeightTraining
+
+HoldTrainingDAO --> HoldTraining
+
+BodyMetricsDAO --> BodyMetrics
+
+
+' ============================================================
+' DAO -> DATABASE
+' ============================================================
+
+WorkoutDAO --> DB : JDBC / SQL
+
+GymSessionDAO --> DB : JDBC / SQL
+
+WeightTrainingDAO --> DB : JDBC / SQL
+
+HoldTrainingDAO --> DB : JDBC / SQL
+
+BodyMetricsDAO --> DB : JDBC / SQL
+
+
+' ============================================================
+' DATABASE TABLES
+' ============================================================
+
+DB *-- CardioWorkoutTable
+
+DB *-- CardioDetailTable
+
+DB *-- GymSessionTable
+
+DB *-- WeightWorkoutTable
+
+DB *-- WeightDetailTable
+
+DB *-- HoldTrainingTable
+
+DB *-- BodyMetricsTable
+
+
+' ============================================================
+' REPORTING
+' ============================================================
+
+FitnessTrackerGUI --> WorkoutPDFExporter
+
+WorkoutPDFExporter --> WorkoutDAO
+
+WorkoutPDFExporter --> GymSessionDAO
+
+WorkoutPDFExporter --> WeightTrainingDAO
+
+WorkoutPDFExporter --> HoldTrainingDAO
+
+
+BodyMetricsPDFExporter --> BodyMetricsDAO
+
+
+WorkoutPDFExporter --> WorkoutRecords : exports PDF
+
+BodyMetricsPDFExporter --> BodyMetricsRecords : exports PDF
+
+
+note right of BodyMetricsPDFExporter
+Body Metrics reports:
+- Weekly
+- Monthly
+- Yearly
+
+Shared metric charts:
+Starfit + FITINDEX
+
+Scale-specific metrics:
+Starfit only
+end note
+
+
+@enduml

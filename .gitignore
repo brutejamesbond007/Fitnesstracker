@@ -1,0 +1,19 @@
+# Compiled Java files
+*.class
+
+# Personal exported reports
+WorkoutRecords/
+BodyMetricsRecords/
+#vim temporary files
+*.swp
+*.swo
+
+# OS files
+.DS_Store
+
+# Logs
+*.log
+
+# Local database configuration
+.env
+config.properties
