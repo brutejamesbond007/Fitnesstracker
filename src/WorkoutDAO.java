@@ -17,6 +17,10 @@ public class WorkoutDAO {
     private static final String PASSWORD = "PASSWORD";
 
 
+    private final RecoveryDAO recoveryDAO =
+            new RecoveryDAO();
+
+
     // =========================================================
     // SAVE WORKOUT
     //
@@ -138,10 +142,17 @@ public class WorkoutDAO {
 
             else {
 
+                int nextExerciseOrder =
+                        getNextCardioExerciseOrder(
+                                connection,
+                                workoutId
+                        );
+
+
                 String insertSql =
                         "INSERT INTO cardio_detail " +
-                        "(workout_id, machine, minutes, calories_burned) " +
-                        "VALUES (?, ?, ?, ?)";
+                        "(workout_id, machine, minutes, calories_burned, exercise_order) " +
+                        "VALUES (?, ?, ?, ?, ?)";
 
                 try (
                     PreparedStatement insertStatement =
@@ -170,6 +181,11 @@ public class WorkoutDAO {
                             workout.getCaloriesBurned()
                     );
 
+                    insertStatement.setInt(
+                            5,
+                            nextExerciseOrder
+                    );
+
                     insertStatement.executeUpdate();
                 }
 
@@ -191,6 +207,55 @@ public class WorkoutDAO {
 
             e.printStackTrace();
         }
+    }
+
+
+    // =========================================================
+    // NEXT CARDIO EXERCISE ORDER
+    // =========================================================
+
+    private int getNextCardioExerciseOrder(
+            Connection connection,
+            int workoutId)
+            throws SQLException {
+
+        String sql =
+                "SELECT COALESCE(MAX(exercise_order), 0) + 1 AS next_order " +
+                "FROM cardio_detail " +
+                "WHERE workout_id = ?";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                sql
+                        )
+        ) {
+
+            statement.setInt(
+                    1,
+                    workoutId
+            );
+
+
+            try (
+                    ResultSet resultSet =
+                            statement.executeQuery()
+            ) {
+
+                if (
+                        resultSet.next()
+                ) {
+
+                    return resultSet.getInt(
+                            "next_order"
+                    );
+                }
+            }
+        }
+
+
+        return 1;
     }
 
 
@@ -451,7 +516,7 @@ public class WorkoutDAO {
                 "JOIN cardio_detail cd " +
                 "ON cw.workout_id = cd.workout_id " +
                 "WHERE cw.workout_date = ? " +
-                "ORDER BY cd.cardio_id";
+                "ORDER BY cd.exercise_order ASC, cd.cardio_id ASC";
 
         try (
             Connection connection =
@@ -744,6 +809,32 @@ public class WorkoutDAO {
     public boolean deleteCardioDetail(
             int cardioId) {
 
+        // =====================================================
+        // BACK UP TO TRASH FIRST
+        // =====================================================
+
+        boolean backedUp =
+                recoveryDAO
+                        .backupCardioEntry(
+                                cardioId
+                        );
+
+
+        if (
+                !backedUp
+        ) {
+
+            System.err.println(
+                    "Delete cancelled: could not back up " +
+                    "cardio entry " +
+                    cardioId +
+                    " to Trash."
+            );
+
+            return false;
+        }
+
+
         String findSql =
                 "SELECT workout_id " +
                 "FROM cardio_detail " +
@@ -753,22 +844,35 @@ public class WorkoutDAO {
                 "DELETE FROM cardio_detail " +
                 "WHERE cardio_id = ?";
 
-        try (
-            Connection connection =
+
+        Connection connection =
+                null;
+
+
+        try {
+
+            connection =
                     DriverManager.getConnection(
                             URL,
                             USER,
                             PASSWORD
-                    )
-        ) {
+                    );
 
-            int workoutId = -1;
+
+            connection.setAutoCommit(
+                    false
+            );
+
+
+            int workoutId =
+                    -1;
+
 
             try (
-                PreparedStatement findStatement =
-                        connection.prepareStatement(
-                                findSql
-                        )
+                    PreparedStatement findStatement =
+                            connection.prepareStatement(
+                                    findSql
+                            )
             ) {
 
                 findStatement.setInt(
@@ -776,12 +880,15 @@ public class WorkoutDAO {
                         cardioId
                 );
 
+
                 try (
-                    ResultSet result =
-                            findStatement.executeQuery()
+                        ResultSet result =
+                                findStatement.executeQuery()
                 ) {
 
-                    if (result.next()) {
+                    if (
+                            result.next()
+                    ) {
 
                         workoutId =
                                 result.getInt(
@@ -791,16 +898,22 @@ public class WorkoutDAO {
                 }
             }
 
-            if (workoutId == -1) {
+
+            if (
+                    workoutId == -1
+            ) {
+
+                connection.rollback();
 
                 return false;
             }
 
+
             try (
-                PreparedStatement deleteStatement =
-                        connection.prepareStatement(
-                                deleteSql
-                        )
+                    PreparedStatement deleteStatement =
+                            connection.prepareStatement(
+                                    deleteSql
+                            )
             ) {
 
                 deleteStatement.setInt(
@@ -808,27 +921,37 @@ public class WorkoutDAO {
                         cardioId
                 );
 
+
                 int rows =
                         deleteStatement.executeUpdate();
 
-                if (rows == 0) {
+
+                if (
+                        rows == 0
+                ) {
+
+                    connection.rollback();
 
                     return false;
                 }
             }
+
 
             String countSql =
                     "SELECT COUNT(*) AS count " +
                     "FROM cardio_detail " +
                     "WHERE workout_id = ?";
 
-            int remainingExercises = 0;
+
+            int remainingExercises =
+                    0;
+
 
             try (
-                PreparedStatement countStatement =
-                        connection.prepareStatement(
-                                countSql
-                        )
+                    PreparedStatement countStatement =
+                            connection.prepareStatement(
+                                    countSql
+                            )
             ) {
 
                 countStatement.setInt(
@@ -836,12 +959,15 @@ public class WorkoutDAO {
                         workoutId
                 );
 
+
                 try (
-                    ResultSet result =
-                            countStatement.executeQuery()
+                        ResultSet result =
+                                countStatement.executeQuery()
                 ) {
 
-                    if (result.next()) {
+                    if (
+                            result.next()
+                    ) {
 
                         remainingExercises =
                                 result.getInt(
@@ -851,17 +977,21 @@ public class WorkoutDAO {
                 }
             }
 
-            if (remainingExercises == 0) {
+
+            if (
+                    remainingExercises == 0
+            ) {
 
                 String deleteDaySql =
                         "DELETE FROM cardio_workout " +
                         "WHERE workout_id = ?";
 
+
                 try (
-                    PreparedStatement deleteDayStatement =
-                            connection.prepareStatement(
-                                    deleteDaySql
-                            )
+                        PreparedStatement deleteDayStatement =
+                                connection.prepareStatement(
+                                        deleteDaySql
+                                )
                 ) {
 
                     deleteDayStatement.setInt(
@@ -869,27 +999,455 @@ public class WorkoutDAO {
                             workoutId
                     );
 
+
                     deleteDayStatement.executeUpdate();
                 }
 
             } else {
+
+                normalizeCardioExerciseOrder(
+                        connection,
+                        workoutId
+                );
+
 
                 updateTotalCalories(
                         workoutId
                 );
             }
 
+
+            connection.commit();
+
+
+            System.out.println(
+                    "Cardio entry " +
+                    cardioId +
+                    " moved to Trash."
+            );
+
+
             return true;
 
+
         } catch (SQLException e) {
+
+            if (
+                    connection != null
+            ) {
+
+                try {
+
+                    connection.rollback();
+
+                } catch (SQLException rollbackError) {
+
+                    rollbackError.printStackTrace();
+                }
+            }
+
 
             System.out.println(
                     "Failed to delete cardio workout."
             );
 
+
             e.printStackTrace();
 
             return false;
+
+
+        } finally {
+
+            if (
+                    connection != null
+            ) {
+
+                try {
+
+                    connection.close();
+
+                } catch (SQLException closeError) {
+
+                    closeError.printStackTrace();
+                }
+            }
+        }
+    }
+
+
+    // =========================================================
+    // MOVE CARDIO ENTRY UP
+    // =========================================================
+
+    public boolean moveCardioUp(
+            int cardioId) {
+
+        return moveCardio(
+                cardioId,
+                true
+        );
+    }
+
+
+    // =========================================================
+    // MOVE CARDIO ENTRY DOWN
+    // =========================================================
+
+    public boolean moveCardioDown(
+            int cardioId) {
+
+        return moveCardio(
+                cardioId,
+                false
+        );
+    }
+
+
+    // =========================================================
+    // MOVE CARDIO ENTRY
+    // =========================================================
+
+    private boolean moveCardio(
+            int cardioId,
+            boolean moveUp) {
+
+        Connection connection =
+                null;
+
+
+        try {
+
+            connection =
+                    DriverManager.getConnection(
+                            URL,
+                            USER,
+                            PASSWORD
+                    );
+
+
+            connection.setAutoCommit(
+                    false
+            );
+
+
+            int workoutId;
+            int currentOrder;
+
+
+            String currentSql =
+                    "SELECT workout_id, exercise_order " +
+                    "FROM cardio_detail " +
+                    "WHERE cardio_id = ? " +
+                    "FOR UPDATE";
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    currentSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        cardioId
+                );
+
+
+                try (
+                        ResultSet resultSet =
+                                statement.executeQuery()
+                ) {
+
+                    if (
+                            !resultSet.next()
+                    ) {
+
+                        connection.rollback();
+
+                        return false;
+                    }
+
+
+                    workoutId =
+                            resultSet.getInt(
+                                    "workout_id"
+                            );
+
+
+                    currentOrder =
+                            resultSet.getInt(
+                                    "exercise_order"
+                            );
+                }
+            }
+
+
+            String adjacentSql;
+
+
+            if (
+                    moveUp
+            ) {
+
+                adjacentSql =
+                        "SELECT cardio_id, exercise_order " +
+                        "FROM cardio_detail " +
+                        "WHERE workout_id = ? " +
+                        "AND exercise_order < ? " +
+                        "ORDER BY exercise_order DESC, cardio_id DESC " +
+                        "LIMIT 1 " +
+                        "FOR UPDATE";
+
+            } else {
+
+                adjacentSql =
+                        "SELECT cardio_id, exercise_order " +
+                        "FROM cardio_detail " +
+                        "WHERE workout_id = ? " +
+                        "AND exercise_order > ? " +
+                        "ORDER BY exercise_order ASC, cardio_id ASC " +
+                        "LIMIT 1 " +
+                        "FOR UPDATE";
+            }
+
+
+            int adjacentCardioId;
+            int adjacentOrder;
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    adjacentSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        workoutId
+                );
+
+
+                statement.setInt(
+                        2,
+                        currentOrder
+                );
+
+
+                try (
+                        ResultSet resultSet =
+                                statement.executeQuery()
+                ) {
+
+                    if (
+                            !resultSet.next()
+                    ) {
+
+                        connection.rollback();
+
+                        return false;
+                    }
+
+
+                    adjacentCardioId =
+                            resultSet.getInt(
+                                    "cardio_id"
+                            );
+
+
+                    adjacentOrder =
+                            resultSet.getInt(
+                                    "exercise_order"
+                            );
+                }
+            }
+
+
+            String updateSql =
+                    "UPDATE cardio_detail " +
+                    "SET exercise_order = ? " +
+                    "WHERE cardio_id = ?";
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    updateSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        adjacentOrder
+                );
+
+
+                statement.setInt(
+                        2,
+                        cardioId
+                );
+
+
+                statement.executeUpdate();
+
+
+                statement.setInt(
+                        1,
+                        currentOrder
+                );
+
+
+                statement.setInt(
+                        2,
+                        adjacentCardioId
+                );
+
+
+                statement.executeUpdate();
+            }
+
+
+            connection.commit();
+
+            return true;
+
+
+        } catch (SQLException e) {
+
+            if (
+                    connection != null
+            ) {
+
+                try {
+
+                    connection.rollback();
+
+                } catch (SQLException ignored) {
+
+                }
+            }
+
+
+            System.err.println(
+                    "Could not move cardio entry."
+            );
+
+
+            e.printStackTrace();
+
+            return false;
+
+
+        } finally {
+
+            if (
+                    connection != null
+            ) {
+
+                try {
+
+                    connection.close();
+
+                } catch (SQLException ignored) {
+
+                }
+            }
+        }
+    }
+
+
+    // =========================================================
+    // NORMALIZE CARDIO EXERCISE ORDER
+    // =========================================================
+
+    private void normalizeCardioExerciseOrder(
+            Connection connection,
+            int workoutId)
+            throws SQLException {
+
+        List<Integer> cardioIds =
+                new ArrayList<>();
+
+
+        String selectSql =
+                "SELECT cardio_id " +
+                "FROM cardio_detail " +
+                "WHERE workout_id = ? " +
+                "ORDER BY exercise_order ASC, cardio_id ASC";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                selectSql
+                        )
+        ) {
+
+            statement.setInt(
+                    1,
+                    workoutId
+            );
+
+
+            try (
+                    ResultSet resultSet =
+                            statement.executeQuery()
+            ) {
+
+                while (
+                        resultSet.next()
+                ) {
+
+                    cardioIds.add(
+                            resultSet.getInt(
+                                    "cardio_id"
+                            )
+                    );
+                }
+            }
+        }
+
+
+        String updateSql =
+                "UPDATE cardio_detail " +
+                "SET exercise_order = ? " +
+                "WHERE cardio_id = ?";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                updateSql
+                        )
+        ) {
+
+            int order =
+                    1;
+
+
+            for (
+                    int id : cardioIds
+            ) {
+
+                statement.setInt(
+                        1,
+                        order++
+                );
+
+
+                statement.setInt(
+                        2,
+                        id
+                );
+
+
+                statement.addBatch();
+            }
+
+
+            statement.executeBatch();
         }
     }
 

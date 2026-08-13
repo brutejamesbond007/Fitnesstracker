@@ -20,7 +20,11 @@ public class BodyMetricsDAO {
             "USERNAME";
 
     private static final String PASSWORD =
-            "PASSWORD";
+            "PASSWORD!";
+
+
+    private final RecoveryDAO recoveryDAO =
+            new RecoveryDAO();
 
 
     // =========================================================
@@ -193,6 +197,32 @@ public class BodyMetricsDAO {
     public boolean deleteBodyMetrics(
             int metricId) {
 
+        // =====================================================
+        // BACK UP TO TRASH FIRST
+        // =====================================================
+
+        boolean backedUp =
+                recoveryDAO
+                        .backupBodyMetrics(
+                                metricId
+                        );
+
+
+        if (
+                !backedUp
+        ) {
+
+            System.err.println(
+                    "Delete cancelled: could not back up " +
+                    "Body Metrics record " +
+                    metricId +
+                    " to Trash."
+            );
+
+            return false;
+        }
+
+
         String sql =
                 "DELETE FROM body_metrics " +
                 "WHERE metric_id = ?";
@@ -214,9 +244,25 @@ public class BodyMetricsDAO {
             );
 
 
-            return statement.executeUpdate()
-                    ==
+            boolean deleted =
+                    statement.executeUpdate()
+                            ==
                     1;
+
+
+            if (
+                    deleted
+            ) {
+
+                System.out.println(
+                        "Body Metrics record " +
+                        metricId +
+                        " moved to Trash."
+                );
+            }
+
+
+            return deleted;
 
 
         } catch (SQLException e) {

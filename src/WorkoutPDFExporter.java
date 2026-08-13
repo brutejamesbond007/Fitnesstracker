@@ -656,6 +656,21 @@ public class WorkoutPDFExporter {
         }
 
 
+        String dayArmPattern =
+                getDayArmPattern(
+                        workouts
+                );
+
+
+        writeLabelValue(
+                "Day Arm Pattern",
+                dayArmPattern
+        );
+
+
+        blankLine();
+
+
         String[] groups = {
 
                 "DUMBBELLS",
@@ -738,6 +753,27 @@ public class WorkoutPDFExporter {
                         "Equipment",
                         workout.getEquipment()
                 );
+
+
+                String exerciseArmPattern =
+                        workout.getArmPattern();
+
+
+                if (
+                        exerciseArmPattern != null
+                                &&
+                        !exerciseArmPattern.trim().isEmpty()
+                                &&
+                        !"Not Applicable".equalsIgnoreCase(
+                                exerciseArmPattern.trim()
+                        )
+                ) {
+
+                    writeLabelValue(
+                            "Arm Pattern",
+                            exerciseArmPattern
+                    );
+                }
 
 
                 if (
@@ -878,6 +914,73 @@ public class WorkoutPDFExporter {
 
 
         sectionSpacing();
+    }
+
+
+    // =========================================================
+    // DETERMINE DAY ARM PATTERN
+    // =========================================================
+
+    private String getDayArmPattern(
+            List<WeightTraining> workouts) {
+
+        String foundPattern =
+                null;
+
+
+        for (
+                WeightTraining workout : workouts
+        ) {
+
+            String pattern =
+                    workout.getArmPattern();
+
+
+            if (
+                    pattern == null
+                            ||
+                    pattern.trim().isEmpty()
+                            ||
+                    "Not Applicable".equalsIgnoreCase(
+                            pattern.trim()
+                    )
+            ) {
+
+                continue;
+            }
+
+
+            pattern =
+                    pattern.trim();
+
+
+            if (
+                    foundPattern == null
+            ) {
+
+                foundPattern =
+                        pattern;
+
+            } else if (
+                    !foundPattern.equalsIgnoreCase(
+                            pattern
+                    )
+            ) {
+
+                return "Mixed Arm Patterns";
+            }
+        }
+
+
+        if (
+                foundPattern == null
+        ) {
+
+            return "Not Applicable";
+        }
+
+
+        return foundPattern;
     }
 
 

@@ -20,10 +20,14 @@ public class GymSessionDAO {
             "jdbc:mysql://localhost:3306/fitness_tracker";
 
     private static final String USER =
-            "username";
+            "USERNAME";
 
     private static final String PASSWORD =
-            "PASSWORD";
+            "PASSWORD!";
+
+
+    private final RecoveryDAO recoveryDAO =
+            new RecoveryDAO();
 
 
     // =========================================================
@@ -339,6 +343,32 @@ public class GymSessionDAO {
     public boolean deleteSession(
             int sessionId) {
 
+        // =====================================================
+        // BACK UP TO TRASH FIRST
+        // =====================================================
+
+        boolean backedUp =
+                recoveryDAO
+                        .backupGymSession(
+                                sessionId
+                        );
+
+
+        if (
+                !backedUp
+        ) {
+
+            System.err.println(
+                    "Delete cancelled: could not back up " +
+                    "gym session " +
+                    sessionId +
+                    " to Trash."
+            );
+
+            return false;
+        }
+
+
         String sql =
                 "DELETE FROM gym_session " +
                 "WHERE session_id = ?";
@@ -360,8 +390,25 @@ public class GymSessionDAO {
             );
 
 
-            return statement.executeUpdate()
-                    == 1;
+            boolean deleted =
+                    statement.executeUpdate()
+                            == 1;
+
+
+            if (
+                    deleted
+            ) {
+
+                System.out.println(
+                        "Gym session " +
+                        sessionId +
+                        " moved to Trash."
+                );
+            }
+
+
+            return deleted;
+
 
         } catch (SQLException e) {
 
@@ -369,7 +416,9 @@ public class GymSessionDAO {
                     "Could not delete gym session:"
             );
 
+
             e.printStackTrace();
+
 
             return false;
         }

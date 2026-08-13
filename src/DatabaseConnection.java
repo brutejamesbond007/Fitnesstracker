@@ -7,8 +7,8 @@ public class DatabaseConnection {
     private static final String URL =
             "jdbc:mysql://localhost:3306/fitness_tracker";
 
-    private static final String USER = "username";
-    private static final String PASSWORD = "Password";
+    private static final String USER = "ugene";
+    private static final String PASSWORD = "Fitness123!";
 
     public static void main(String[] args) {
 

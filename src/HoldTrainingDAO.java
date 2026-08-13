@@ -22,10 +22,14 @@ public class HoldTrainingDAO {
             "jdbc:mysql://localhost:3306/fitness_tracker";
 
     private static final String USER =
-            "USERNAME";
+            "ugene";
 
     private static final String PASSWORD =
-            "PASSWORD";
+            "Fitness123!";
+
+
+    private final RecoveryDAO recoveryDAO =
+            new RecoveryDAO();
 
 
     private Connection getConnection()
@@ -144,6 +148,55 @@ public class HoldTrainingDAO {
 
 
     // =========================================================
+    // NEXT HOLD EXERCISE ORDER
+    // =========================================================
+
+    private int getNextExerciseOrder(
+            Connection connection,
+            int holdWorkoutId)
+            throws SQLException {
+
+        String sql =
+                "SELECT COALESCE(MAX(exercise_order), 0) + 1 AS next_order " +
+                "FROM hold_detail " +
+                "WHERE hold_workout_id = ?";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                sql
+                        )
+        ) {
+
+            statement.setInt(
+                    1,
+                    holdWorkoutId
+            );
+
+
+            try (
+                    ResultSet resultSet =
+                            statement.executeQuery()
+            ) {
+
+                if (
+                        resultSet.next()
+                ) {
+
+                    return resultSet.getInt(
+                            "next_order"
+                    );
+                }
+            }
+        }
+
+
+        return 1;
+    }
+
+
+    // =========================================================
     // SAVE HOLD TRAINING
     // =========================================================
 
@@ -172,6 +225,13 @@ public class HoldTrainingDAO {
                     );
 
 
+            int exerciseOrder =
+                    getNextExerciseOrder(
+                            connection,
+                            holdWorkoutId
+                    );
+
+
             String sql =
                     "INSERT INTO hold_detail (" +
                     "hold_workout_id, " +
@@ -179,9 +239,10 @@ public class HoldTrainingDAO {
                     "minutes, " +
                     "seconds, " +
                     "sets, " +
-                    "total_seconds" +
+                    "total_seconds, " +
+                    "exercise_order" +
                     ") " +
-                    "VALUES (?, ?, ?, ?, ?, ?)";
+                    "VALUES (?, ?, ?, ?, ?, ?, ?)";
 
 
             try (
@@ -224,6 +285,12 @@ public class HoldTrainingDAO {
                 statement.setInt(
                         6,
                         workout.getTotalSeconds()
+                );
+
+
+                statement.setInt(
+                        7,
+                        exerciseOrder
                 );
 
 
@@ -300,8 +367,12 @@ public class HoldTrainingDAO {
                     null;
 
 
+            int oldExerciseOrder =
+                    0;
+
+
             String findOldSql =
-                    "SELECT hold_workout_id " +
+                    "SELECT hold_workout_id, exercise_order " +
                     "FROM hold_detail " +
                     "WHERE detail_id = ?";
 
@@ -331,6 +402,12 @@ public class HoldTrainingDAO {
                         oldHoldWorkoutId =
                                 resultSet.getInt(
                                         "hold_workout_id"
+                                );
+
+
+                        oldExerciseOrder =
+                                resultSet.getInt(
+                                        "exercise_order"
                                 );
                     }
                 }
@@ -362,6 +439,15 @@ public class HoldTrainingDAO {
             // Update the selected hold exercise.
             // -------------------------------------------------
 
+            int newExerciseOrder =
+                    oldHoldWorkoutId == newHoldWorkoutId
+                            ? oldExerciseOrder
+                            : getNextExerciseOrder(
+                                    connection,
+                                    newHoldWorkoutId
+                            );
+
+
             String updateSql =
                     "UPDATE hold_detail SET " +
                     "hold_workout_id = ?, " +
@@ -369,7 +455,8 @@ public class HoldTrainingDAO {
                     "minutes = ?, " +
                     "seconds = ?, " +
                     "sets = ?, " +
-                    "total_seconds = ? " +
+                    "total_seconds = ?, " +
+                    "exercise_order = ? " +
                     "WHERE detail_id = ?";
 
 
@@ -421,6 +508,12 @@ public class HoldTrainingDAO {
 
                 statement.setInt(
                         7,
+                        newExerciseOrder
+                );
+
+
+                statement.setInt(
+                        8,
                         detailId
                 );
 
@@ -450,6 +543,12 @@ public class HoldTrainingDAO {
                             !=
                     newHoldWorkoutId
             ) {
+
+                normalizeExerciseOrder(
+                        connection,
+                        oldHoldWorkoutId
+                );
+
 
                 removeWorkoutDayIfEmpty(
                         connection,
@@ -521,7 +620,7 @@ public class HoldTrainingDAO {
 
                 "WHERE hw.workout_date = ? " +
 
-                "ORDER BY hd.detail_id ASC";
+                "ORDER BY hd.exercise_order ASC, hd.detail_id ASC";
 
 
         try (
@@ -605,6 +704,7 @@ public class HoldTrainingDAO {
 
                 "ORDER BY " +
                 "hw.workout_date ASC, " +
+                "hd.exercise_order ASC, " +
                 "hd.detail_id ASC";
 
 
@@ -791,11 +891,358 @@ public class HoldTrainingDAO {
 
 
     // =========================================================
+    // MOVE HOLD ENTRY UP / DOWN
+    // =========================================================
+
+    public boolean moveHoldTrainingUp(
+            int detailId) {
+
+        return moveHoldTraining(
+                detailId,
+                true
+        );
+    }
+
+
+    public boolean moveHoldTrainingDown(
+            int detailId) {
+
+        return moveHoldTraining(
+                detailId,
+                false
+        );
+    }
+
+
+    private boolean moveHoldTraining(
+            int detailId,
+            boolean moveUp) {
+
+        Connection connection =
+                null;
+
+
+        try {
+
+            connection =
+                    getConnection();
+
+
+            connection.setAutoCommit(
+                    false
+            );
+
+
+            int workoutId;
+            int currentOrder;
+
+
+            String currentSql =
+                    "SELECT hold_workout_id, exercise_order " +
+                    "FROM hold_detail " +
+                    "WHERE detail_id = ? " +
+                    "FOR UPDATE";
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    currentSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        detailId
+                );
+
+
+                try (
+                        ResultSet resultSet =
+                                statement.executeQuery()
+                ) {
+
+                    if (
+                            !resultSet.next()
+                    ) {
+
+                        connection.rollback();
+
+                        return false;
+                    }
+
+
+                    workoutId =
+                            resultSet.getInt(
+                                    "hold_workout_id"
+                            );
+
+
+                    currentOrder =
+                            resultSet.getInt(
+                                    "exercise_order"
+                            );
+                }
+            }
+
+
+            String adjacentSql =
+                    "SELECT detail_id, exercise_order " +
+                    "FROM hold_detail " +
+                    "WHERE hold_workout_id = ? " +
+                    (
+                            moveUp
+                                    ? "AND exercise_order < ? "
+                                    : "AND exercise_order > ? "
+                    )
+                    +
+                    (
+                            moveUp
+                                    ? "ORDER BY exercise_order DESC, detail_id DESC "
+                                    : "ORDER BY exercise_order ASC, detail_id ASC "
+                    )
+                    +
+                    "LIMIT 1 FOR UPDATE";
+
+
+            int adjacentId;
+            int adjacentOrder;
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    adjacentSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        workoutId
+                );
+
+
+                statement.setInt(
+                        2,
+                        currentOrder
+                );
+
+
+                try (
+                        ResultSet resultSet =
+                                statement.executeQuery()
+                ) {
+
+                    if (
+                            !resultSet.next()
+                    ) {
+
+                        connection.rollback();
+
+                        return false;
+                    }
+
+
+                    adjacentId =
+                            resultSet.getInt(
+                                    "detail_id"
+                            );
+
+
+                    adjacentOrder =
+                            resultSet.getInt(
+                                    "exercise_order"
+                            );
+                }
+            }
+
+
+            String updateSql =
+                    "UPDATE hold_detail " +
+                    "SET exercise_order = ? " +
+                    "WHERE detail_id = ?";
+
+
+            try (
+                    PreparedStatement statement =
+                            connection.prepareStatement(
+                                    updateSql
+                            )
+            ) {
+
+                statement.setInt(
+                        1,
+                        adjacentOrder
+                );
+
+                statement.setInt(
+                        2,
+                        detailId
+                );
+
+                statement.executeUpdate();
+
+
+                statement.setInt(
+                        1,
+                        currentOrder
+                );
+
+                statement.setInt(
+                        2,
+                        adjacentId
+                );
+
+                statement.executeUpdate();
+            }
+
+
+            connection.commit();
+
+            return true;
+
+
+        } catch (SQLException e) {
+
+            rollbackQuietly(
+                    connection
+            );
+
+
+            e.printStackTrace();
+
+            return false;
+
+
+        } finally {
+
+            closeQuietly(
+                    connection
+            );
+        }
+    }
+
+
+    private void normalizeExerciseOrder(
+            Connection connection,
+            int holdWorkoutId)
+            throws SQLException {
+
+        List<Integer> ids =
+                new ArrayList<>();
+
+
+        String selectSql =
+                "SELECT detail_id " +
+                "FROM hold_detail " +
+                "WHERE hold_workout_id = ? " +
+                "ORDER BY exercise_order ASC, detail_id ASC";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                selectSql
+                        )
+        ) {
+
+            statement.setInt(
+                    1,
+                    holdWorkoutId
+            );
+
+
+            try (
+                    ResultSet resultSet =
+                            statement.executeQuery()
+            ) {
+
+                while (
+                        resultSet.next()
+                ) {
+
+                    ids.add(
+                            resultSet.getInt(
+                                    "detail_id"
+                            )
+                    );
+                }
+            }
+        }
+
+
+        String updateSql =
+                "UPDATE hold_detail " +
+                "SET exercise_order = ? " +
+                "WHERE detail_id = ?";
+
+
+        try (
+                PreparedStatement statement =
+                        connection.prepareStatement(
+                                updateSql
+                        )
+        ) {
+
+            int order =
+                    1;
+
+
+            for (
+                    int id : ids
+            ) {
+
+                statement.setInt(
+                        1,
+                        order++
+                );
+
+                statement.setInt(
+                        2,
+                        id
+                );
+
+                statement.addBatch();
+            }
+
+
+            statement.executeBatch();
+        }
+    }
+
+
+    // =========================================================
     // DELETE ONE HOLD EXERCISE
     // =========================================================
 
     public boolean deleteHoldTraining(
             int detailId) {
+
+        // =====================================================
+        // BACK UP TO TRASH FIRST
+        // =====================================================
+
+        boolean backedUp =
+                recoveryDAO
+                        .backupHoldTrainingEntry(
+                                detailId
+                        );
+
+
+        if (
+                !backedUp
+        ) {
+
+            System.err.println(
+                    "Delete cancelled: could not back up " +
+                    "hold-training entry " +
+                    detailId +
+                    " to Trash."
+            );
+
+            return false;
+        }
+
 
         Connection connection =
                 null;
@@ -899,6 +1346,12 @@ public class HoldTrainingDAO {
             }
 
 
+            normalizeExerciseOrder(
+                    connection,
+                    holdWorkoutId
+            );
+
+
             removeWorkoutDayIfEmpty(
                     connection,
                     holdWorkoutId
@@ -906,6 +1359,13 @@ public class HoldTrainingDAO {
 
 
             connection.commit();
+
+
+            System.out.println(
+                    "Hold-training entry " +
+                    detailId +
+                    " moved to Trash."
+            );
 
 
             return true;

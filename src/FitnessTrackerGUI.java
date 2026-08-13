@@ -63,6 +63,7 @@ public class FitnessTrackerGUI extends JFrame {
 
     private JComboBox<String> weightEquipmentBox;
     private JComboBox<String> bandResistanceBox;
+    private JComboBox<String> armPatternBox;
 
     private JTextField leftWeightField;
     private JTextField rightWeightField;
@@ -142,6 +143,14 @@ public class FitnessTrackerGUI extends JFrame {
 
 
     // =========================================================
+    // TRASH / RECOVERY
+    // =========================================================
+
+    private JTable recoveryTable;
+    private DefaultTableModel recoveryTableModel;
+
+
+    // =========================================================
     // GRAPHS
     // =========================================================
 
@@ -164,6 +173,53 @@ public class FitnessTrackerGUI extends JFrame {
     private WeightTrainingDAO weightTrainingDAO;
     private HoldTrainingDAO holdTrainingDAO;
     private BodyMetricsDAO bodyMetricsDAO;
+    private RecoveryDAO recoveryDAO;
+
+
+    // =========================================================
+    // UNDO / REDO HISTORY
+    // =========================================================
+
+    private interface HistoryAction {
+
+        boolean undo();
+
+        boolean redo();
+    }
+
+
+    private final java.util.Deque<HistoryAction> undoStack =
+            new java.util.ArrayDeque<>();
+
+
+    private final java.util.Deque<HistoryAction> redoStack =
+            new java.util.ArrayDeque<>();
+
+
+    private boolean historyActionRunning =
+            false;
+
+
+    private void recordHistoryAction(
+            HistoryAction action) {
+
+        if (
+                action == null
+                        ||
+                historyActionRunning
+        ) {
+
+            return;
+        }
+
+
+        undoStack.push(
+                action
+        );
+
+
+        redoStack.clear();
+    }
 
 
     // =========================================================
@@ -186,6 +242,10 @@ public class FitnessTrackerGUI extends JFrame {
 
         bodyMetricsDAO =
                 new BodyMetricsDAO();
+
+
+        recoveryDAO =
+                new RecoveryDAO();
 
 
         workoutDAO.mergeDuplicateExercises();
@@ -316,7 +376,7 @@ public class FitnessTrackerGUI extends JFrame {
         );
 
 
-        // =====================================================
+                // =====================================================
         // INPUT CARD LAYOUT
         // =====================================================
 
@@ -354,6 +414,47 @@ public class FitnessTrackerGUI extends JFrame {
         );
 
 
+        // =====================================================
+        // SCROLLABLE INPUT AREA
+        // =====================================================
+
+        JScrollPane inputScrollPane =
+                new JScrollPane(
+                        inputCardPanel,
+                        JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                        JScrollPane.HORIZONTAL_SCROLLBAR_NEVER
+                );
+
+
+        inputScrollPane.setBorder(
+                BorderFactory.createEmptyBorder()
+        );
+
+
+        inputScrollPane
+                .getVerticalScrollBar()
+                .setUnitIncrement(
+                        16
+                );
+
+
+        inputScrollPane.setPreferredSize(
+                new Dimension(
+                        1000,
+                        250
+                )
+        );
+
+
+        // Keep the form the width of the viewport
+
+        inputScrollPane
+                .getViewport()
+                .setBackground(
+                        inputCardPanel.getBackground()
+                );
+
+
         entryPanel.add(
                 selectorPanel,
                 BorderLayout.NORTH
@@ -361,7 +462,7 @@ public class FitnessTrackerGUI extends JFrame {
 
 
         entryPanel.add(
-                inputCardPanel,
+                inputScrollPane,
                 BorderLayout.CENTER
         );
 
@@ -391,6 +492,7 @@ public class FitnessTrackerGUI extends JFrame {
                                 "GYM"
                         );
 
+
                     } else if (
                             "Strength Training".equals(
                                     selected
@@ -401,6 +503,7 @@ public class FitnessTrackerGUI extends JFrame {
                                 inputCardPanel,
                                 "WEIGHT"
                         );
+
 
                     } else if (
                             "Hold Training".equals(
@@ -413,6 +516,7 @@ public class FitnessTrackerGUI extends JFrame {
                                 "HOLD"
                         );
 
+
                     } else {
 
                         cardLayout.show(
@@ -420,6 +524,20 @@ public class FitnessTrackerGUI extends JFrame {
                                 "CARDIO"
                         );
                     }
+
+
+                    // Always return to the top when switching forms
+
+                    SwingUtilities.invokeLater(
+
+                            () ->
+
+                                    inputScrollPane
+                                            .getVerticalScrollBar()
+                                            .setValue(
+                                                    0
+                                            )
+                    );
                 }
         );
 
@@ -437,8 +555,6 @@ public class FitnessTrackerGUI extends JFrame {
                 inputCardPanel,
                 "GYM"
         );
-
-
         // =====================================================
         // HISTORY CONTROLS
         // =====================================================
@@ -465,6 +581,32 @@ public class FitnessTrackerGUI extends JFrame {
 
         JPanel holdTrainingHistoryPanel =
                 createHoldTrainingHistoryPanel();
+
+
+        JPanel recoveryHistoryPanel =
+                createRecoveryHistoryPanel();
+
+
+        JPanel recoverySectionPanel =
+                new JPanel(
+                        new BorderLayout(
+                                10,
+                                10
+                        )
+                );
+
+
+        recoverySectionPanel.setBorder(
+                BorderFactory.createTitledBorder(
+                        "Recovery History"
+                )
+        );
+
+
+        recoverySectionPanel.add(
+                recoveryHistoryPanel,
+                BorderLayout.CENTER
+        );
 
 
         // =====================================================
@@ -781,10 +923,17 @@ public class FitnessTrackerGUI extends JFrame {
         );
 
 
+        mainModePanel.add(
+                recoverySectionPanel,
+                "RECOVERY"
+        );
+
+
         String[] mainModes = {
 
                 "Workout Tracker",
-                "Body Metrics"
+                "Body Metrics",
+                "Recovery History"
         };
 
 
@@ -852,6 +1001,20 @@ public class FitnessTrackerGUI extends JFrame {
                                 "BODY_METRICS"
                         );
 
+                    } else if (
+                            "Recovery History".equals(
+                                    selected
+                            )
+                    ) {
+
+                        refreshRecoveryTable();
+
+
+                        mainModeLayout.show(
+                                mainModePanel,
+                                "RECOVERY"
+                        );
+
                     } else {
 
                         mainModeLayout.show(
@@ -915,6 +1078,9 @@ public class FitnessTrackerGUI extends JFrame {
         refreshHoldTrainingTable();
 
 
+        refreshRecoveryTable();
+
+
         updateGymStatus();
 
 
@@ -935,6 +1101,2264 @@ public class FitnessTrackerGUI extends JFrame {
                                     LocalDate.now()
                             )
             );
+        }
+
+
+        installUndoRedoKeyBindings();
+    }
+
+
+    // =========================================================
+    // CTRL+Z / CTRL+Y
+    // =========================================================
+
+    private void installUndoRedoKeyBindings() {
+
+        JRootPane rootPane =
+                getRootPane();
+
+
+        InputMap inputMap =
+                rootPane.getInputMap(
+                        JComponent.WHEN_IN_FOCUSED_WINDOW
+                );
+
+
+        ActionMap actionMap =
+                rootPane.getActionMap();
+
+
+        inputMap.put(
+                KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_Z,
+                        java.awt.event.InputEvent.CTRL_DOWN_MASK
+                ),
+                "undoHistory"
+        );
+
+
+        inputMap.put(
+                KeyStroke.getKeyStroke(
+                        java.awt.event.KeyEvent.VK_Y,
+                        java.awt.event.InputEvent.CTRL_DOWN_MASK
+                ),
+                "redoHistory"
+        );
+
+
+        actionMap.put(
+                "undoHistory",
+                new AbstractAction() {
+
+                    @Override
+                    public void actionPerformed(
+                            java.awt.event.ActionEvent e) {
+
+                        undoLastAction();
+                    }
+                }
+        );
+
+
+        actionMap.put(
+                "redoHistory",
+                new AbstractAction() {
+
+                    @Override
+                    public void actionPerformed(
+                            java.awt.event.ActionEvent e) {
+
+                        redoLastAction();
+                    }
+                }
+        );
+    }
+
+
+    private void undoLastAction() {
+
+        if (
+                undoStack.isEmpty()
+        ) {
+
+            return;
+        }
+
+
+        HistoryAction action =
+                undoStack.pop();
+
+
+        historyActionRunning =
+                true;
+
+
+        try {
+
+            if (
+                    action.undo()
+            ) {
+
+                redoStack.push(
+                        action
+                );
+
+            } else {
+
+                undoStack.push(
+                        action
+                );
+            }
+
+        } finally {
+
+            historyActionRunning =
+                    false;
+        }
+    }
+
+
+    private void redoLastAction() {
+
+        if (
+                redoStack.isEmpty()
+        ) {
+
+            return;
+        }
+
+
+        HistoryAction action =
+                redoStack.pop();
+
+
+        historyActionRunning =
+                true;
+
+
+        try {
+
+            if (
+                    action.redo()
+            ) {
+
+                undoStack.push(
+                        action
+                );
+
+            } else {
+
+                redoStack.push(
+                        action
+                );
+            }
+
+        } finally {
+
+            historyActionRunning =
+                    false;
+        }
+    }
+
+
+    // =========================================================
+    // DELETE HISTORY ACTIONS
+    // =========================================================
+
+    private void recordCardioDelete(
+            int cardioId,
+            int recoveryId,
+            LocalDate date) {
+
+        final int[] currentRecoveryId = {
+                recoveryId
+        };
+
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        boolean restored =
+                                recoveryDAO.restoreCardio(
+                                        currentRecoveryId[0]
+                                );
+
+
+                        if (
+                                restored
+                        ) {
+
+                            refreshRecoveryTable();
+
+                            refreshWorkoutTable(
+                                    date
+                            );
+
+                            updateDailySummary(
+                                    date
+                            );
+
+                            totalLabel.setText(
+                                    "Total Calories: "
+                                            +
+                                    workoutDAO
+                                            .getTotalCaloriesForDate(
+                                                    date
+                                            )
+                            );
+
+                            refreshGraphs();
+
+                            selectTableRowById(
+                                    detailTable,
+                                    tableModel,
+                                    cardioId
+                            );
+                        }
+
+
+                        return restored;
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        boolean deleted =
+                                workoutDAO.deleteCardioDetail(
+                                        cardioId
+                                );
+
+
+                        if (
+                                deleted
+                        ) {
+
+                            currentRecoveryId[0] =
+                                    recoveryDAO
+                                            .findLatestCardioRecoveryId(
+                                                    cardioId
+                                            );
+
+                            refreshRecoveryTable();
+
+                            refreshWorkoutTable(
+                                    date
+                            );
+
+                            refreshGraphs();
+                        }
+
+
+                        return deleted;
+                    }
+                }
+        );
+    }
+
+
+    private void recordStrengthDelete(
+            List<Integer> detailIds,
+            List<Integer> recoveryIds,
+            LocalDate date) {
+
+        List<Integer> currentRecoveryIds =
+                new ArrayList<>(
+                        recoveryIds
+                );
+
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        boolean allRestored =
+                                true;
+
+
+                        for (
+                                int recoveryId : currentRecoveryIds
+                        ) {
+
+                            if (
+                                    !recoveryDAO
+                                            .restoreWeightTraining(
+                                                    recoveryId
+                                            )
+                            ) {
+
+                                allRestored =
+                                        false;
+                            }
+                        }
+
+
+                        if (
+                                allRestored
+                        ) {
+
+                            refreshRecoveryTable();
+
+                            if (
+                                    date != null
+                            ) {
+
+                                refreshWeightTrainingTableForDate(
+                                        date
+                                );
+
+                            } else {
+
+                                refreshWeightTrainingTable();
+                            }
+
+
+                            if (
+                                    weightProgressPanel != null
+                            ) {
+
+                                weightProgressPanel
+                                        .loadExercises();
+                            }
+                        }
+
+
+                        return allRestored;
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        List<Integer> newRecoveryIds =
+                                new ArrayList<>();
+
+
+                        for (
+                                int detailId : detailIds
+                        ) {
+
+                            if (
+                                    !weightTrainingDAO
+                                            .deleteWeightTraining(
+                                                    detailId
+                                            )
+                            ) {
+
+                                return false;
+                            }
+
+
+                            int recoveryId =
+                                    recoveryDAO
+                                            .findLatestWeightRecoveryId(
+                                                    detailId
+                                            );
+
+
+                            if (
+                                    recoveryId < 0
+                            ) {
+
+                                return false;
+                            }
+
+
+                            newRecoveryIds.add(
+                                    recoveryId
+                            );
+                        }
+
+
+                        currentRecoveryIds.clear();
+
+                        currentRecoveryIds.addAll(
+                                newRecoveryIds
+                        );
+
+
+                        refreshRecoveryTable();
+
+                        if (
+                                date != null
+                        ) {
+
+                            refreshWeightTrainingTableForDate(
+                                    date
+                            );
+
+                        } else {
+
+                            refreshWeightTrainingTable();
+                        }
+
+
+                        if (
+                                weightProgressPanel != null
+                        ) {
+
+                            weightProgressPanel
+                                    .loadExercises();
+                        }
+
+
+                        return true;
+                    }
+                }
+        );
+    }
+
+
+    private void recordHoldDelete(
+            int detailId,
+            int recoveryId,
+            LocalDate date) {
+
+        final int[] currentRecoveryId = {
+                recoveryId
+        };
+
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        boolean restored =
+                                recoveryDAO.restoreHoldTraining(
+                                        currentRecoveryId[0]
+                                );
+
+
+                        if (
+                                restored
+                        ) {
+
+                            refreshRecoveryTable();
+
+                            refreshHoldTrainingTableForDate(
+                                    date
+                            );
+
+
+                            if (
+                                    holdProgressPanel != null
+                            ) {
+
+                                holdProgressPanel
+                                        .loadExercises();
+                            }
+
+
+                            selectTableRowById(
+                                    holdTrainingTable,
+                                    holdTrainingTableModel,
+                                    detailId
+                            );
+                        }
+
+
+                        return restored;
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        boolean deleted =
+                                holdTrainingDAO.deleteHoldTraining(
+                                        detailId
+                                );
+
+
+                        if (
+                                deleted
+                        ) {
+
+                            currentRecoveryId[0] =
+                                    recoveryDAO
+                                            .findLatestHoldRecoveryId(
+                                                    detailId
+                                            );
+
+                            refreshRecoveryTable();
+
+                            refreshHoldTrainingTableForDate(
+                                    date
+                            );
+
+
+                            if (
+                                    holdProgressPanel != null
+                            ) {
+
+                                holdProgressPanel
+                                        .loadExercises();
+                            }
+                        }
+
+
+                        return deleted;
+                    }
+                }
+        );
+    }
+
+
+    // =========================================================
+    // REORDER HISTORY ACTION
+    // =========================================================
+
+    private void recordReorderAction(
+            String type,
+            int id,
+            int steps,
+            boolean movedUp,
+            LocalDate date) {
+
+        if (
+                steps <= 0
+        ) {
+
+            return;
+        }
+
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        return applyReorderHistory(
+                                type,
+                                id,
+                                steps,
+                                !movedUp,
+                                date
+                        );
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        return applyReorderHistory(
+                                type,
+                                id,
+                                steps,
+                                movedUp,
+                                date
+                        );
+                    }
+                }
+        );
+    }
+
+
+    private boolean applyReorderHistory(
+            String type,
+            int id,
+            int steps,
+            boolean moveUp,
+            LocalDate date) {
+
+        for (
+                int i = 0;
+                i < steps;
+                i++
+        ) {
+
+            boolean moved;
+
+
+            switch (
+                    type
+            ) {
+
+                case "CARDIO":
+
+                    moved =
+                            moveUp
+                                    ? workoutDAO.moveCardioUp(
+                                            id
+                                    )
+                                    : workoutDAO.moveCardioDown(
+                                            id
+                                    );
+
+                    break;
+
+
+                case "STRENGTH":
+
+                    moved =
+                            moveUp
+                                    ? weightTrainingDAO
+                                            .moveWeightTrainingUp(
+                                                    id
+                                            )
+                                    : weightTrainingDAO
+                                            .moveWeightTrainingDown(
+                                                    id
+                                            );
+
+                    break;
+
+
+                case "HOLD":
+
+                    moved =
+                            moveUp
+                                    ? holdTrainingDAO
+                                            .moveHoldTrainingUp(
+                                                    id
+                                            )
+                                    : holdTrainingDAO
+                                            .moveHoldTrainingDown(
+                                                    id
+                                            );
+
+                    break;
+
+
+                default:
+
+                    return false;
+            }
+
+
+            if (
+                    !moved
+            ) {
+
+                return false;
+            }
+        }
+
+
+        refreshHistoryType(
+                type,
+                date,
+                id
+        );
+
+
+        return true;
+    }
+
+
+    // =========================================================
+    // EDIT HISTORY SNAPSHOTS
+    // =========================================================
+
+    private Object[] cardioSnapshot(
+            int modelRow) {
+
+        return new Object[] {
+                Integer.parseInt(
+                        tableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                ),
+                parseDate(
+                        tableModel
+                                .getValueAt(
+                                        modelRow,
+                                        2
+                                )
+                                .toString()
+                ),
+                tableModel
+                        .getValueAt(
+                                modelRow,
+                                3
+                        )
+                        .toString(),
+                Integer.parseInt(
+                        tableModel
+                                .getValueAt(
+                                        modelRow,
+                                        4
+                                )
+                                .toString()
+                ),
+                Integer.parseInt(
+                        tableModel
+                                .getValueAt(
+                                        modelRow,
+                                        5
+                                )
+                                .toString()
+                )
+        };
+    }
+
+
+    private Object[] strengthSnapshot(
+            int modelRow) {
+
+        return new Object[] {
+                Integer.parseInt(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                ),
+                parseDate(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        1
+                                )
+                                .toString()
+                ),
+                safeText(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        2
+                                )
+                ),
+                safeText(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        3
+                                )
+                ),
+                safeText(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        4
+                                )
+                ),
+                parseDoubleOrZero(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        5
+                                )
+                ),
+                parseDoubleOrZero(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        6
+                                )
+                ),
+                parseDoubleOrZero(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        7
+                                )
+                ),
+                parseDoubleOrZero(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        8
+                                )
+                ),
+                parseDoubleOrZero(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        9
+                                )
+                ),
+                Integer.parseInt(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        10
+                                )
+                                .toString()
+                ),
+                Integer.parseInt(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        11
+                                )
+                                .toString()
+                ),
+                safeText(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        12
+                                )
+                )
+        };
+    }
+
+
+    private Object[] holdSnapshot(
+            int modelRow) {
+
+        return new Object[] {
+                Integer.parseInt(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                ),
+                parseDate(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        1
+                                )
+                                .toString()
+                ),
+                safeText(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        2
+                                )
+                ),
+                Integer.parseInt(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        3
+                                )
+                                .toString()
+                ),
+                Integer.parseInt(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        4
+                                )
+                                .toString()
+                ),
+                Integer.parseInt(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        5
+                                )
+                                .toString()
+                )
+        };
+    }
+
+
+    private String safeText(
+            Object value) {
+
+        return value == null
+                ? ""
+                : value.toString();
+    }
+
+
+    private double parseDoubleOrZero(
+            Object value) {
+
+        if (
+                value == null
+        ) {
+
+            return 0.0;
+        }
+
+
+        String text =
+                value.toString()
+                        .trim();
+
+
+        if (
+                text.isEmpty()
+        ) {
+
+            return 0.0;
+        }
+
+
+        return Double.parseDouble(
+                text
+        );
+    }
+
+
+    private void recordCardioEdit(
+            Object[] before,
+            Object[] after) {
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        return applyCardioSnapshot(
+                                before
+                        );
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        return applyCardioSnapshot(
+                                after
+                        );
+                    }
+                }
+        );
+    }
+
+
+    private boolean applyCardioSnapshot(
+            Object[] snapshot) {
+
+        int id =
+                (Integer)
+                        snapshot[0];
+
+
+        LocalDate date =
+                (LocalDate)
+                        snapshot[1];
+
+
+        boolean success =
+                workoutDAO
+                        .updateCardioDetail(
+                                id,
+                                (String)
+                                        snapshot[2],
+                                (Integer)
+                                        snapshot[3],
+                                (Integer)
+                                        snapshot[4]
+                        );
+
+
+        if (
+                success
+        ) {
+
+            refreshWorkoutTable(
+                    date
+            );
+
+
+            updateDailySummary(
+                    date
+            );
+
+
+            totalLabel.setText(
+                    "Total Calories: "
+                            +
+                    workoutDAO
+                            .getTotalCaloriesForDate(
+                                    date
+                            )
+            );
+
+
+            refreshGraphs();
+
+
+            selectTableRowById(
+                    detailTable,
+                    tableModel,
+                    id
+            );
+        }
+
+
+        return success;
+    }
+
+
+    private void recordStrengthEdit(
+            Object[] before,
+            Object[] after) {
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        return applyStrengthSnapshot(
+                                before
+                        );
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        return applyStrengthSnapshot(
+                                after
+                        );
+                    }
+                }
+        );
+    }
+
+
+    private boolean applyStrengthSnapshot(
+            Object[] snapshot) {
+
+        int id =
+                (Integer)
+                        snapshot[0];
+
+
+        LocalDate date =
+                (LocalDate)
+                        snapshot[1];
+
+
+        String equipment =
+                (String)
+                        snapshot[3];
+
+
+        String resistance =
+                (String)
+                        snapshot[4];
+
+
+        if (
+                resistance.isBlank()
+        ) {
+
+            resistance =
+                    null;
+        }
+
+
+        boolean success =
+                weightTrainingDAO
+                        .updateWeightTraining(
+                                id,
+                                date,
+                                (String)
+                                        snapshot[2],
+                                (Double)
+                                        snapshot[5],
+                                (Double)
+                                        snapshot[6],
+                                (Double)
+                                        snapshot[7],
+                                (Double)
+                                        snapshot[8],
+                                (Integer)
+                                        snapshot[10],
+                                (Integer)
+                                        snapshot[11],
+                                resistance,
+                                equipment,
+                                (Double)
+                                        snapshot[9],
+                                (String)
+                                        snapshot[12]
+                        );
+
+
+        if (
+                success
+        ) {
+
+            weightHistoryDateField.setText(
+                    formatDate(
+                            date
+                    )
+            );
+
+
+            searchDateField.setText(
+                    formatDate(
+                            date
+                    )
+            );
+
+
+            refreshWeightTrainingTableForDate(
+                    date
+            );
+
+
+            if (
+                    weightProgressPanel != null
+            ) {
+
+                weightProgressPanel
+                        .loadExercises();
+            }
+
+
+            selectTableRowById(
+                    weightTrainingTable,
+                    weightTrainingTableModel,
+                    id
+            );
+        }
+
+
+        return success;
+    }
+
+
+    private void recordHoldEdit(
+            Object[] before,
+            Object[] after) {
+
+        recordHistoryAction(
+                new HistoryAction() {
+
+                    @Override
+                    public boolean undo() {
+
+                        return applyHoldSnapshot(
+                                before
+                        );
+                    }
+
+
+                    @Override
+                    public boolean redo() {
+
+                        return applyHoldSnapshot(
+                                after
+                        );
+                    }
+                }
+        );
+    }
+
+
+    private boolean applyHoldSnapshot(
+            Object[] snapshot) {
+
+        int id =
+                (Integer)
+                        snapshot[0];
+
+
+        LocalDate date =
+                (LocalDate)
+                        snapshot[1];
+
+
+        int minutes =
+                (Integer)
+                        snapshot[3];
+
+
+        int seconds =
+                (Integer)
+                        snapshot[4];
+
+
+        int sets =
+                (Integer)
+                        snapshot[5];
+
+
+        int totalSeconds =
+                (
+                        minutes * 60
+                                +
+                        seconds
+                )
+                        *
+                sets;
+
+
+        boolean success =
+                holdTrainingDAO
+                        .updateHoldTraining(
+                                id,
+                                date,
+                                (String)
+                                        snapshot[2],
+                                minutes,
+                                seconds,
+                                sets,
+                                totalSeconds
+                        );
+
+
+        if (
+                success
+        ) {
+
+            searchDateField.setText(
+                    formatDate(
+                            date
+                    )
+            );
+
+
+            refreshHoldTrainingTableForDate(
+                    date
+            );
+
+
+            if (
+                    holdProgressPanel != null
+            ) {
+
+                holdProgressPanel
+                        .loadExercises();
+            }
+
+
+            selectTableRowById(
+                    holdTrainingTable,
+                    holdTrainingTableModel,
+                    id
+            );
+        }
+
+
+        return success;
+    }
+
+
+    private void refreshHistoryType(
+            String type,
+            LocalDate date,
+            int id) {
+
+        switch (
+                type
+        ) {
+
+            case "CARDIO":
+
+                refreshWorkoutTable(
+                        date
+                );
+
+
+                selectTableRowById(
+                        detailTable,
+                        tableModel,
+                        id
+                );
+
+                break;
+
+
+            case "STRENGTH":
+
+                refreshWeightTrainingTableForDate(
+                        date
+                );
+
+
+                selectTableRowById(
+                        weightTrainingTable,
+                        weightTrainingTableModel,
+                        id
+                );
+
+                break;
+
+
+            case "HOLD":
+
+                refreshHoldTrainingTableForDate(
+                        date
+                );
+
+
+                selectTableRowById(
+                        holdTrainingTable,
+                        holdTrainingTableModel,
+                        id
+                );
+
+                break;
+        }
+    }
+
+
+    // =========================================================
+    // CLICK + DRAG MANUAL REORDERING
+    // =========================================================
+
+    private void installCardioDragReorder(
+            JComboBox<String> arrangeBox) {
+
+        detailTable.addMouseListener(
+                new java.awt.event.MouseAdapter() {
+
+                    private int draggedCardioId =
+                            -1;
+
+                    private int startViewRow =
+                            -1;
+
+
+                    @Override
+                    public void mousePressed(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                !"Original Order".equals(
+                                        arrangeBox.getSelectedItem()
+                                )
+                        ) {
+
+                            draggedCardioId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        startViewRow =
+                                detailTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                startViewRow < 0
+                        ) {
+
+                            draggedCardioId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        int modelRow =
+                                detailTable.convertRowIndexToModel(
+                                        startViewRow
+                                );
+
+
+                        draggedCardioId =
+                                Integer.parseInt(
+                                        tableModel
+                                                .getValueAt(
+                                                        modelRow,
+                                                        0
+                                                )
+                                                .toString()
+                                );
+                    }
+
+
+                    @Override
+                    public void mouseReleased(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                draggedCardioId < 0
+                                        ||
+                                startViewRow < 0
+                        ) {
+
+                            return;
+                        }
+
+
+                        int targetViewRow =
+                                detailTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                targetViewRow < 0
+                        ) {
+
+                            targetViewRow =
+                                    detailTable.getRowCount() - 1;
+                        }
+
+
+                        if (
+                                targetViewRow == startViewRow
+                        ) {
+
+                            return;
+                        }
+
+
+                        int steps =
+                                Math.abs(
+                                        targetViewRow
+                                                -
+                                        startViewRow
+                                );
+
+
+                        boolean moveUp =
+                                targetViewRow
+                                        <
+                                startViewRow;
+
+
+                        boolean moved =
+                                true;
+
+
+                        int completedSteps =
+                                0;
+
+
+                        for (
+                                int i = 0;
+                                i < steps;
+                                i++
+                        ) {
+
+                            moved =
+                                    moveUp
+                                            ? workoutDAO
+                                                    .moveCardioUp(
+                                                            draggedCardioId
+                                                    )
+                                            : workoutDAO
+                                                    .moveCardioDown(
+                                                            draggedCardioId
+                                                    );
+
+
+                            if (
+                                    !moved
+                            ) {
+
+                                break;
+                            }
+
+
+                            completedSteps++;
+                        }
+
+
+                        if (
+                                completedSteps > 0
+                        ) {
+
+                            LocalDate selectedDate =
+                                    parseDate(
+                                            searchDateField
+                                                    .getText()
+                                                    .trim()
+                                    );
+
+
+                            recordReorderAction(
+                                    "CARDIO",
+                                    draggedCardioId,
+                                    completedSteps,
+                                    moveUp,
+                                    selectedDate
+                            );
+
+
+                            refreshWorkoutTable(
+                                    selectedDate
+                            );
+
+
+                            selectTableRowById(
+                                    detailTable,
+                                    tableModel,
+                                    draggedCardioId
+                            );
+                        }
+
+
+                        draggedCardioId =
+                                -1;
+
+                        startViewRow =
+                                -1;
+                    }
+                }
+        );
+    }
+
+
+    private void installStrengthDragReorder(
+            JComboBox<String> arrangeBox) {
+
+        weightTrainingTable.addMouseListener(
+                new java.awt.event.MouseAdapter() {
+
+                    private int draggedDetailId =
+                            -1;
+
+                    private int startViewRow =
+                            -1;
+
+
+                    @Override
+                    public void mousePressed(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                !"Original Order".equals(
+                                        arrangeBox.getSelectedItem()
+                                )
+                        ) {
+
+                            draggedDetailId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        startViewRow =
+                                weightTrainingTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                startViewRow < 0
+                        ) {
+
+                            draggedDetailId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        int modelRow =
+                                weightTrainingTable.convertRowIndexToModel(
+                                        startViewRow
+                                );
+
+
+                        draggedDetailId =
+                                Integer.parseInt(
+                                        weightTrainingTableModel
+                                                .getValueAt(
+                                                        modelRow,
+                                                        0
+                                                )
+                                                .toString()
+                                );
+                    }
+
+
+                    @Override
+                    public void mouseReleased(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                draggedDetailId < 0
+                                        ||
+                                startViewRow < 0
+                        ) {
+
+                            return;
+                        }
+
+
+                        int targetViewRow =
+                                weightTrainingTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                targetViewRow < 0
+                        ) {
+
+                            targetViewRow =
+                                    weightTrainingTable.getRowCount() - 1;
+                        }
+
+
+                        if (
+                                targetViewRow == startViewRow
+                        ) {
+
+                            return;
+                        }
+
+
+                        int steps =
+                                Math.abs(
+                                        targetViewRow
+                                                -
+                                        startViewRow
+                                );
+
+
+                        boolean moveUp =
+                                targetViewRow
+                                        <
+                                startViewRow;
+
+
+                        boolean moved =
+                                true;
+
+
+                        int completedSteps =
+                                0;
+
+
+                        for (
+                                int i = 0;
+                                i < steps;
+                                i++
+                        ) {
+
+                            moved =
+                                    moveUp
+                                            ? weightTrainingDAO
+                                                    .moveWeightTrainingUp(
+                                                            draggedDetailId
+                                                    )
+                                            : weightTrainingDAO
+                                                    .moveWeightTrainingDown(
+                                                            draggedDetailId
+                                                    );
+
+
+                            if (
+                                    !moved
+                            ) {
+
+                                break;
+                            }
+
+
+                            completedSteps++;
+                        }
+
+
+                        if (
+                                completedSteps > 0
+                        ) {
+
+                            LocalDate selectedDate =
+                                    parseDate(
+                                            searchDateField
+                                                    .getText()
+                                                    .trim()
+                                    );
+
+
+                            recordReorderAction(
+                                    "STRENGTH",
+                                    draggedDetailId,
+                                    completedSteps,
+                                    moveUp,
+                                    selectedDate
+                            );
+
+
+                            refreshWeightTrainingTableForDate(
+                                    selectedDate
+                            );
+
+
+                            selectTableRowById(
+                                    weightTrainingTable,
+                                    weightTrainingTableModel,
+                                    draggedDetailId
+                            );
+                        }
+
+
+                        draggedDetailId =
+                                -1;
+
+                        startViewRow =
+                                -1;
+                    }
+                }
+        );
+    }
+
+
+    private void installHoldDragReorder(
+            JComboBox<String> arrangeBox) {
+
+        holdTrainingTable.addMouseListener(
+                new java.awt.event.MouseAdapter() {
+
+                    private int draggedDetailId =
+                            -1;
+
+                    private int startViewRow =
+                            -1;
+
+
+                    @Override
+                    public void mousePressed(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                !"Original Order".equals(
+                                        arrangeBox.getSelectedItem()
+                                )
+                        ) {
+
+                            draggedDetailId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        startViewRow =
+                                holdTrainingTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                startViewRow < 0
+                        ) {
+
+                            draggedDetailId =
+                                    -1;
+
+                            return;
+                        }
+
+
+                        int modelRow =
+                                holdTrainingTable.convertRowIndexToModel(
+                                        startViewRow
+                                );
+
+
+                        draggedDetailId =
+                                Integer.parseInt(
+                                        holdTrainingTableModel
+                                                .getValueAt(
+                                                        modelRow,
+                                                        0
+                                                )
+                                                .toString()
+                                );
+                    }
+
+
+                    @Override
+                    public void mouseReleased(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                draggedDetailId < 0
+                                        ||
+                                startViewRow < 0
+                        ) {
+
+                            return;
+                        }
+
+
+                        int targetViewRow =
+                                holdTrainingTable.rowAtPoint(
+                                        e.getPoint()
+                                );
+
+
+                        if (
+                                targetViewRow < 0
+                        ) {
+
+                            targetViewRow =
+                                    holdTrainingTable.getRowCount() - 1;
+                        }
+
+
+                        if (
+                                targetViewRow == startViewRow
+                        ) {
+
+                            return;
+                        }
+
+
+                        int steps =
+                                Math.abs(
+                                        targetViewRow
+                                                -
+                                        startViewRow
+                                );
+
+
+                        boolean moveUp =
+                                targetViewRow
+                                        <
+                                startViewRow;
+
+
+                        boolean moved =
+                                true;
+
+
+                        int completedSteps =
+                                0;
+
+
+                        for (
+                                int i = 0;
+                                i < steps;
+                                i++
+                        ) {
+
+                            moved =
+                                    moveUp
+                                            ? holdTrainingDAO
+                                                    .moveHoldTrainingUp(
+                                                            draggedDetailId
+                                                    )
+                                            : holdTrainingDAO
+                                                    .moveHoldTrainingDown(
+                                                            draggedDetailId
+                                                    );
+
+
+                            if (
+                                    !moved
+                            ) {
+
+                                break;
+                            }
+
+
+                            completedSteps++;
+                        }
+
+
+                        if (
+                                completedSteps > 0
+                        ) {
+
+                            LocalDate selectedDate =
+                                    parseDate(
+                                            searchDateField
+                                                    .getText()
+                                                    .trim()
+                                    );
+
+
+                            recordReorderAction(
+                                    "HOLD",
+                                    draggedDetailId,
+                                    completedSteps,
+                                    moveUp,
+                                    selectedDate
+                            );
+
+
+                            refreshHoldTrainingTableForDate(
+                                    selectedDate
+                            );
+
+
+                            selectTableRowById(
+                                    holdTrainingTable,
+                                    holdTrainingTableModel,
+                                    draggedDetailId
+                            );
+                        }
+
+
+                        draggedDetailId =
+                                -1;
+
+                        startViewRow =
+                                -1;
+                    }
+                }
+        );
+    }
+
+
+    // =========================================================
+    // MANUAL WORKOUT ORDERING
+    // =========================================================
+
+    private void moveSelectedCardio(
+            boolean moveUp,
+            JComboBox<String> arrangeBox) {
+
+        int viewRow =
+                detailTable.getSelectedRow();
+
+
+        if (
+                viewRow < 0
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select a cardio exercise to move."
+            );
+
+            return;
+        }
+
+
+        int modelRow =
+                detailTable.convertRowIndexToModel(
+                        viewRow
+                );
+
+
+        int cardioId =
+                Integer.parseInt(
+                        tableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                );
+
+
+        boolean moved =
+                moveUp
+                        ? workoutDAO.moveCardioUp(
+                                cardioId
+                        )
+                        : workoutDAO.moveCardioDown(
+                                cardioId
+                        );
+
+
+        if (
+                !moved
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    moveUp
+                            ? "This cardio exercise is already first."
+                            : "This cardio exercise is already last."
+            );
+
+            return;
+        }
+
+
+        arrangeBox.setSelectedItem(
+                "Original Order"
+        );
+
+
+        LocalDate selectedDate =
+                parseDate(
+                        searchDateField
+                                .getText()
+                                .trim()
+                );
+
+
+        recordReorderAction(
+                "CARDIO",
+                cardioId,
+                1,
+                moveUp,
+                selectedDate
+        );
+
+
+        refreshWorkoutTable(
+                selectedDate
+        );
+
+
+        selectTableRowById(
+                detailTable,
+                tableModel,
+                cardioId
+        );
+    }
+
+
+    private void moveSelectedWeightTraining(
+            boolean moveUp,
+            JComboBox<String> arrangeBox) {
+
+        int[] selectedRows =
+                weightTrainingTable.getSelectedRows();
+
+
+        if (
+                selectedRows.length != 1
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select exactly one strength exercise to move."
+            );
+
+            return;
+        }
+
+
+        int modelRow =
+                weightTrainingTable.convertRowIndexToModel(
+                        selectedRows[0]
+                );
+
+
+        int detailId =
+                Integer.parseInt(
+                        weightTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                );
+
+
+        boolean moved =
+                moveUp
+                        ? weightTrainingDAO
+                                .moveWeightTrainingUp(
+                                        detailId
+                                )
+                        : weightTrainingDAO
+                                .moveWeightTrainingDown(
+                                        detailId
+                                );
+
+
+        if (
+                !moved
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    moveUp
+                            ? "This strength exercise is already first."
+                            : "This strength exercise is already last."
+            );
+
+            return;
+        }
+
+
+        arrangeBox.setSelectedItem(
+                "Original Order"
+        );
+
+
+        LocalDate selectedDate =
+                parseDate(
+                        searchDateField
+                                .getText()
+                                .trim()
+                );
+
+
+        recordReorderAction(
+                "STRENGTH",
+                detailId,
+                1,
+                moveUp,
+                selectedDate
+        );
+
+
+        refreshWeightTrainingTableForDate(
+                selectedDate
+        );
+
+
+        selectTableRowById(
+                weightTrainingTable,
+                weightTrainingTableModel,
+                detailId
+        );
+    }
+
+
+    private void moveSelectedHoldTraining(
+            boolean moveUp,
+            JComboBox<String> arrangeBox) {
+
+        int viewRow =
+                holdTrainingTable.getSelectedRow();
+
+
+        if (
+                viewRow < 0
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select a hold exercise to move."
+            );
+
+            return;
+        }
+
+
+        int modelRow =
+                holdTrainingTable.convertRowIndexToModel(
+                        viewRow
+                );
+
+
+        int detailId =
+                Integer.parseInt(
+                        holdTrainingTableModel
+                                .getValueAt(
+                                        modelRow,
+                                        0
+                                )
+                                .toString()
+                );
+
+
+        boolean moved =
+                moveUp
+                        ? holdTrainingDAO
+                                .moveHoldTrainingUp(
+                                        detailId
+                                )
+                        : holdTrainingDAO
+                                .moveHoldTrainingDown(
+                                        detailId
+                                );
+
+
+        if (
+                !moved
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    moveUp
+                            ? "This hold exercise is already first."
+                            : "This hold exercise is already last."
+            );
+
+            return;
+        }
+
+
+        arrangeBox.setSelectedItem(
+                "Original Order"
+        );
+
+
+        LocalDate selectedDate =
+                parseDate(
+                        searchDateField
+                                .getText()
+                                .trim()
+                );
+
+
+        recordReorderAction(
+                "HOLD",
+                detailId,
+                1,
+                moveUp,
+                selectedDate
+        );
+
+
+        refreshHoldTrainingTableForDate(
+                selectedDate
+        );
+
+
+        selectTableRowById(
+                holdTrainingTable,
+                holdTrainingTableModel,
+                detailId
+        );
+    }
+
+
+    private void selectTableRowById(
+            JTable table,
+            DefaultTableModel model,
+            int id) {
+
+        for (
+                int modelRow = 0;
+                modelRow < model.getRowCount();
+                modelRow++
+        ) {
+
+            Object value =
+                    model.getValueAt(
+                            modelRow,
+                            0
+                    );
+
+
+            if (
+                    value != null
+                            &&
+                    Integer.parseInt(
+                            value.toString()
+                    ) == id
+            ) {
+
+                int viewRow =
+                        table.convertRowIndexToView(
+                                modelRow
+                        );
+
+
+                if (
+                        viewRow >= 0
+                ) {
+
+                    table.setRowSelectionInterval(
+                            viewRow,
+                            viewRow
+                    );
+
+
+                    table.scrollRectToVisible(
+                            table.getCellRect(
+                                    viewRow,
+                                    0,
+                                    true
+                            )
+                    );
+                }
+
+
+                return;
+            }
         }
     }
 
@@ -2167,6 +4591,53 @@ public class FitnessTrackerGUI extends JFrame {
 
 
         // =====================================================
+        // ARM PATTERN
+        // =====================================================
+
+        JLabel armPatternLabel =
+                new JLabel(
+                        "Arm Pattern:"
+                );
+
+
+        armPatternLabel.setHorizontalAlignment(
+                SwingConstants.RIGHT
+        );
+
+
+        armPatternBox =
+                new JComboBox<>(
+                        new String[] {
+                                "Not Applicable",
+                                "Both Arms",
+                                "Both / Single / Both",
+                                "One Arm at a Time"
+                        }
+                );
+
+
+        gbc.gridx = 0;
+        gbc.gridy = 12;
+        gbc.gridwidth = 1;
+
+
+        form.add(
+                armPatternLabel,
+                gbc
+        );
+
+
+        gbc.gridx = 1;
+        gbc.gridwidth = 2;
+
+
+        form.add(
+                armPatternBox,
+                gbc
+        );
+
+
+        // =====================================================
         // SAVE BUTTON
         // =====================================================
 
@@ -2798,6 +5269,633 @@ public class FitnessTrackerGUI extends JFrame {
     }
 
     // =========================================================
+    // TRASH / RECOVERY PANEL
+    // =========================================================
+
+    private JPanel createRecoveryHistoryPanel() {
+
+        JPanel panel =
+                new JPanel(
+                        new BorderLayout(
+                                10,
+                                10
+                        )
+                );
+
+
+        JPanel buttonPanel =
+                new JPanel(
+                        new FlowLayout(
+                                FlowLayout.CENTER,
+                                10,
+                                5
+                        )
+                );
+
+
+        JButton restoreButton =
+                new JButton(
+                        "Restore Selected"
+                );
+
+
+        JButton refreshButton =
+                new JButton(
+                        "Refresh Trash"
+                );
+
+
+        buttonPanel.add(
+                restoreButton
+        );
+
+
+        buttonPanel.add(
+                refreshButton
+        );
+
+
+        String[] columns = {
+                "Type",
+                "Recovery ID",
+                "Date",
+                "Deleted At",
+                "Details"
+        };
+
+
+        recoveryTableModel =
+                new DefaultTableModel(
+                        columns,
+                        0
+                ) {
+
+                    @Override
+                    public boolean isCellEditable(
+                            int row,
+                            int column) {
+
+                        return false;
+                    }
+                };
+
+
+        recoveryTable =
+                new JTable(
+                        recoveryTableModel
+                );
+
+
+        recoveryTable.setSelectionMode(
+                ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
+        );
+
+
+        recoveryTable.setRowHeight(
+                24
+        );
+
+
+        hideColumn(
+                recoveryTable,
+                1
+        );
+
+
+        centerTable(
+                recoveryTable
+        );
+
+
+        recoveryTable.addMouseListener(
+                new java.awt.event.MouseAdapter() {
+
+                    @Override
+                    public void mouseClicked(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                e.getClickCount() == 2
+                                        &&
+                                SwingUtilities.isLeftMouseButton(
+                                        e
+                                )
+                        ) {
+
+                            restoreSelectedRecovery();
+                        }
+                    }
+                }
+        );
+
+
+        restoreButton.addActionListener(
+                e -> restoreSelectedRecovery()
+        );
+
+
+        refreshButton.addActionListener(
+                e -> refreshRecoveryTable()
+        );
+
+
+        JScrollPane scroll =
+                new JScrollPane(
+                        recoveryTable
+                );
+
+
+        JLabel helpLabel =
+                new JLabel(
+                        "Deleted workout and body-metrics records are kept here until restored.",
+                        SwingConstants.CENTER
+                );
+
+
+        JPanel top =
+                new JPanel();
+
+
+        top.setLayout(
+                new BoxLayout(
+                        top,
+                        BoxLayout.Y_AXIS
+                )
+        );
+
+
+        buttonPanel.setAlignmentX(
+                Component.CENTER_ALIGNMENT
+        );
+
+
+        helpLabel.setAlignmentX(
+                Component.CENTER_ALIGNMENT
+        );
+
+
+        top.add(
+                buttonPanel
+        );
+
+
+        top.add(
+                helpLabel
+        );
+
+
+        panel.add(
+                top,
+                BorderLayout.NORTH
+        );
+
+
+        panel.add(
+                scroll,
+                BorderLayout.CENTER
+        );
+
+
+        return panel;
+    }
+
+
+    // =========================================================
+    // REFRESH TRASH / RECOVERY TABLE
+    // =========================================================
+
+    private void refreshRecoveryTable() {
+
+        if (
+                recoveryTableModel == null
+        ) {
+
+            return;
+        }
+
+
+        recoveryTableModel.setRowCount(
+                0
+        );
+
+
+        addRecoveryRows(
+                "Strength Training",
+                recoveryDAO.getDeletedWeightWorkouts(),
+                "exercise"
+        );
+
+
+        addRecoveryRows(
+                "Cardio",
+                recoveryDAO.getDeletedCardioWorkouts(),
+                "entry"
+        );
+
+
+        addRecoveryRows(
+                "Hold Training",
+                recoveryDAO.getDeletedHoldTraining(),
+                "exercise"
+        );
+
+
+        addRecoveryRows(
+                "Gym Session",
+                recoveryDAO.getDeletedGymSessions(),
+                ""
+        );
+
+
+        addRecoveryRows(
+                "Body Metrics",
+                recoveryDAO.getDeletedBodyMetrics(),
+                ""
+        );
+    }
+
+
+    private void addRecoveryRows(
+            String type,
+            List<Object[]> rows,
+            String countLabel) {
+
+        for (
+                Object[] deleted : rows
+        ) {
+
+            Object deletedAt =
+                    deleted[2];
+
+
+            String deletedAtText =
+                    deletedAt == null
+                            ? ""
+                            : deletedAt.toString();
+
+
+            String details =
+                    "";
+
+
+            if (
+                    deleted.length > 3
+                            &&
+                    deleted[3] != null
+            ) {
+
+                if (
+                        deleted[3] instanceof Number
+                                &&
+                        !countLabel.isEmpty()
+                ) {
+
+                    int count =
+                            ((Number)
+                                    deleted[3])
+                                    .intValue();
+
+
+                    details =
+                            count
+                                    +
+                            " "
+                                    +
+                            countLabel
+                                    +
+                            (
+                                    count == 1
+                                            ? ""
+                                            : "s"
+                            );
+
+                } else {
+
+                    details =
+                            deleted[3].toString();
+                }
+            }
+
+
+            recoveryTableModel.addRow(
+                    new Object[] {
+
+                            type,
+
+                            deleted[0],
+
+                            formatDate(
+                                    (LocalDate)
+                                            deleted[1]
+                            ),
+
+                            deletedAtText,
+
+                            details
+                    }
+            );
+        }
+    }
+
+
+    // =========================================================
+    // RESTORE SELECTED TRASH ENTRY / ENTRIES
+    // =========================================================
+
+    private void restoreSelectedRecovery() {
+
+        int[] selectedRows =
+                recoveryTable
+                        .getSelectedRows();
+
+
+        if (
+                selectedRows.length == 0
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Select one or more deleted entries to restore."
+            );
+
+            return;
+        }
+
+
+        List<Object[]> selectedEntries =
+                new ArrayList<>();
+
+
+        StringBuilder details =
+                new StringBuilder();
+
+
+        for (
+                int row : selectedRows
+        ) {
+
+            String type =
+                    recoveryTableModel
+                            .getValueAt(
+                                    row,
+                                    0
+                            )
+                            .toString();
+
+
+            int recoveryId =
+                    Integer.parseInt(
+                            recoveryTableModel
+                                    .getValueAt(
+                                            row,
+                                            1
+                                    )
+                                    .toString()
+                    );
+
+
+            String date =
+                    recoveryTableModel
+                            .getValueAt(
+                                    row,
+                                    2
+                            )
+                            .toString();
+
+
+            Object detailObject =
+                    recoveryTableModel
+                            .getValueAt(
+                                    row,
+                                    4
+                            );
+
+
+            String detailText =
+                    detailObject == null
+                            ? ""
+                            : detailObject.toString();
+
+
+            selectedEntries.add(
+                    new Object[] {
+                            type,
+                            recoveryId
+                    }
+            );
+
+
+            details
+                    .append("• ")
+                    .append(type)
+                    .append(" — ")
+                    .append(date);
+
+
+            if (
+                    !detailText.isEmpty()
+            ) {
+
+                details
+                        .append(" (")
+                        .append(detailText)
+                        .append(")");
+            }
+
+
+            details.append("\n");
+        }
+
+
+        int choice =
+                JOptionPane.showConfirmDialog(
+                        this,
+                        "Restore the selected deleted entries?\n\n"
+                                +
+                        details,
+                        "Restore From Trash",
+                        JOptionPane.YES_NO_OPTION,
+                        JOptionPane.QUESTION_MESSAGE
+                );
+
+
+        if (
+                choice != JOptionPane.YES_OPTION
+        ) {
+
+            return;
+        }
+
+
+        int restoredCount =
+                0;
+
+
+        int failedCount =
+                0;
+
+
+        for (
+                Object[] entry : selectedEntries
+        ) {
+
+            String type =
+                    (String)
+                            entry[0];
+
+
+            int recoveryId =
+                    (Integer)
+                            entry[1];
+
+
+            boolean restored;
+
+
+            switch (
+                    type
+            ) {
+
+                case "Strength Training":
+
+                    restored =
+                            recoveryDAO
+                                    .restoreWeightTraining(
+                                            recoveryId
+                                    );
+
+                    break;
+
+
+                case "Cardio":
+
+                    restored =
+                            recoveryDAO
+                                    .restoreCardio(
+                                            recoveryId
+                                    );
+
+                    break;
+
+
+                case "Hold Training":
+
+                    restored =
+                            recoveryDAO
+                                    .restoreHoldTraining(
+                                            recoveryId
+                                    );
+
+                    break;
+
+
+                case "Gym Session":
+
+                    restored =
+                            recoveryDAO
+                                    .restoreGymSession(
+                                            recoveryId
+                                    );
+
+                    break;
+
+
+                case "Body Metrics":
+
+                    restored =
+                            recoveryDAO
+                                    .restoreBodyMetrics(
+                                            recoveryId
+                                    );
+
+                    break;
+
+
+                default:
+
+                    restored =
+                            false;
+            }
+
+
+            if (
+                    restored
+            ) {
+
+                restoredCount++;
+
+            } else {
+
+                failedCount++;
+            }
+        }
+
+
+        refreshRecoveryTable();
+
+        refreshWeightTrainingTable();
+
+        refreshHoldTrainingTable();
+
+        refreshGymSessions();
+
+        refreshGraphs();
+
+
+        if (
+                weightProgressPanel != null
+        ) {
+
+            weightProgressPanel
+                    .loadExercises();
+        }
+
+
+        if (
+                holdProgressPanel != null
+        ) {
+
+            holdProgressPanel
+                    .loadExercises();
+        }
+
+
+        if (
+                failedCount == 0
+        ) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    restoredCount
+                            +
+                    (
+                            restoredCount == 1
+                                    ? " deleted entry restored successfully!"
+                                    : " deleted entries restored successfully!"
+                    ),
+                    "Restore Complete",
+                    JOptionPane.INFORMATION_MESSAGE
+            );
+
+        } else {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    restoredCount
+                            +
+                    " restored.\n"
+                            +
+                    failedCount
+                            +
+                    " could not be restored.",
+                    "Restore Completed With Warnings",
+                    JOptionPane.WARNING_MESSAGE
+            );
+        }
+    }
+
+
+    // =========================================================
     // EXPORT DAILY WORKOUT REPORT
     // =========================================================
 
@@ -3070,6 +6168,12 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        // Click any column header to sort ascending / descending.
+        detailTable.setAutoCreateRowSorter(
+                true
+        );
+
+
         detailTable.setSelectionMode(
                 ListSelectionModel.SINGLE_SELECTION
         );
@@ -3169,6 +6273,203 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        JButton moveUpButton =
+                new JButton(
+                        "Move Up"
+                );
+
+
+        JButton moveDownButton =
+                new JButton(
+                        "Move Down"
+                );
+
+
+        JButton refreshButton =
+                new JButton(
+                        "Refresh Cardio"
+                );
+
+
+        refreshButton.addActionListener(
+                e -> {
+
+                    try {
+
+                        LocalDate selectedDate =
+                                parseDate(
+                                        searchDateField
+                                                .getText()
+                                                .trim()
+                                );
+
+
+                        refreshWorkoutTable(
+                                selectedDate
+                        );
+
+
+                        updateDailySummary(
+                                selectedDate
+                        );
+
+
+                        totalLabel.setText(
+                                "Total Calories: "
+                                        +
+                                workoutDAO
+                                        .getTotalCaloriesForDate(
+                                                selectedDate
+                                        )
+                        );
+
+
+                        refreshGraphs();
+
+                    } catch (Exception ex) {
+
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "Enter the date as MM-DD-YYYY.",
+                                "Refresh Error",
+                                JOptionPane.ERROR_MESSAGE
+                        );
+                    }
+                }
+        );
+
+
+        JComboBox<String> cardioArrangeBox =
+                new JComboBox<>(
+                        new String[] {
+                                "Original Order",
+                                "A to Z",
+                                "Z to A"
+                        }
+                );
+
+
+        moveUpButton.addActionListener(
+                e -> moveSelectedCardio(
+                        true,
+                        cardioArrangeBox
+                )
+        );
+
+
+        moveDownButton.addActionListener(
+                e -> moveSelectedCardio(
+                        false,
+                        cardioArrangeBox
+                )
+        );
+
+
+        cardioArrangeBox.addActionListener(
+                e -> {
+
+                    if (
+                            detailTable.getRowSorter() == null
+                    ) {
+
+                        return;
+                    }
+
+
+                    @SuppressWarnings("unchecked")
+                    javax.swing.table.TableRowSorter<DefaultTableModel> sorter =
+                            (javax.swing.table.TableRowSorter<DefaultTableModel>)
+                                    detailTable.getRowSorter();
+
+
+                    String selected =
+                            (String)
+                                    cardioArrangeBox
+                                            .getSelectedItem();
+
+
+                    if (
+                            "A to Z".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                3,
+                                                SortOrder.ASCENDING
+                                        )
+                                )
+                        );
+
+                    } else if (
+                            "Z to A".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                3,
+                                                SortOrder.DESCENDING
+                                        )
+                                )
+                        );
+
+                    } else {
+
+                        sorter.setSortKeys(
+                                null
+                        );
+                    }
+                }
+        );
+
+
+        installCardioDragReorder(
+                cardioArrangeBox
+        );
+
+
+        JPanel refreshPanel =
+                new JPanel(
+                        new FlowLayout(
+                                FlowLayout.CENTER,
+                                10,
+                                5
+                        )
+                );
+
+
+        refreshPanel.add(
+                moveUpButton
+        );
+
+
+        refreshPanel.add(
+                moveDownButton
+        );
+
+
+        refreshPanel.add(
+                refreshButton
+        );
+
+
+        refreshPanel.add(
+                new JLabel(
+                        "Arrange:"
+                )
+        );
+
+
+        refreshPanel.add(
+                cardioArrangeBox
+        );
+
+
         // =====================================================
         // DAILY SUMMARY
         // =====================================================
@@ -3249,6 +6550,12 @@ public class FitnessTrackerGUI extends JFrame {
 
 
         panel.add(
+                refreshPanel,
+                BorderLayout.NORTH
+        );
+
+
+        panel.add(
                 scroll,
                 BorderLayout.CENTER
         );
@@ -3291,13 +6598,48 @@ public class FitnessTrackerGUI extends JFrame {
 
         JButton editButton =
                 new JButton(
-                        "Edit Selected Exercise"
+                        "Edit Selected Exercise(s)"
                 );
 
 
         JButton deleteButton =
                 new JButton(
-                        "Delete Selected Exercise"
+                        "Delete Selected Exercise(s)"
+                );
+
+
+        JButton copyButton =
+                new JButton(
+                        "Copy Workout From Date"
+                );
+
+
+        JButton moveUpButton =
+                new JButton(
+                        "Move Up"
+                );
+
+
+        JButton moveDownButton =
+                new JButton(
+                        "Move Down"
+                );
+
+
+        JButton refreshButton =
+                new JButton(
+                        "Refresh Strength"
+                );
+
+
+        JComboBox<String> strengthArrangeBox =
+                new JComboBox<>(
+                        new String[] {
+                                "Original Order",
+                                "A to Z",
+                                "Z to A",
+                                "Group by Equipment"
+                        }
                 );
 
 
@@ -3308,6 +6650,38 @@ public class FitnessTrackerGUI extends JFrame {
 
         buttonPanel.add(
                 deleteButton
+        );
+
+
+        buttonPanel.add(
+                copyButton
+        );
+
+
+        buttonPanel.add(
+                moveUpButton
+        );
+
+
+        buttonPanel.add(
+                moveDownButton
+        );
+
+
+        buttonPanel.add(
+                refreshButton
+        );
+
+
+        buttonPanel.add(
+                new JLabel(
+                        "Arrange:"
+                )
+        );
+
+
+        buttonPanel.add(
+                strengthArrangeBox
         );
 
 
@@ -3324,7 +6698,8 @@ public class FitnessTrackerGUI extends JFrame {
                 "Total",
                 "Assistance",
                 "Sets",
-                "Reps"
+                "Reps",
+                "Arm Pattern"
         };
 
 
@@ -3350,13 +6725,66 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        // Click any column header to sort ascending / descending.
+        weightTrainingTable.setAutoCreateRowSorter(
+                true
+        );
+
+
         weightTrainingTable.setSelectionMode(
-                ListSelectionModel.SINGLE_SELECTION
+                ListSelectionModel.MULTIPLE_INTERVAL_SELECTION
         );
 
 
         weightTrainingTable.setRowHeight(
                 24
+        );
+
+
+        // =====================================================
+        // DOUBLE-CLICK A ROW TO EDIT
+        // =====================================================
+
+        weightTrainingTable.addMouseListener(
+                new java.awt.event.MouseAdapter() {
+
+                    @Override
+                    public void mouseClicked(
+                            java.awt.event.MouseEvent e) {
+
+                        if (
+                                e.getClickCount() == 2
+                                        &&
+                                SwingUtilities.isLeftMouseButton(
+                                        e
+                                )
+                        ) {
+
+                            int row =
+                                    weightTrainingTable
+                                            .rowAtPoint(
+                                                    e.getPoint()
+                                            );
+
+
+                            if (
+                                    row >= 0
+                            ) {
+
+                                weightTrainingTable
+                                        .setRowSelectionInterval(
+                                                row,
+                                                row
+                                        );
+
+
+                                editWeightTrainingRow(
+                                        row
+                                );
+                            }
+                        }
+                    }
+                }
         );
 
 
@@ -3384,6 +6812,153 @@ public class FitnessTrackerGUI extends JFrame {
 
         deleteButton.addActionListener(
                 e -> deleteSelectedWeightTraining()
+        );
+
+
+        copyButton.addActionListener(
+                e -> copyStrengthWorkout()
+        );
+
+
+        moveUpButton.addActionListener(
+                e -> moveSelectedWeightTraining(
+                        true,
+                        strengthArrangeBox
+                )
+        );
+
+
+        moveDownButton.addActionListener(
+                e -> moveSelectedWeightTraining(
+                        false,
+                        strengthArrangeBox
+                )
+        );
+
+
+        refreshButton.addActionListener(
+                e -> {
+
+                    try {
+
+                        LocalDate selectedDate =
+                                parseDate(
+                                        searchDateField
+                                                .getText()
+                                                .trim()
+                                );
+
+
+                        refreshWeightTrainingTableForDate(
+                                selectedDate
+                        );
+
+
+                        if (
+                                weightProgressPanel != null
+                        ) {
+
+                            weightProgressPanel
+                                    .loadExercises();
+                        }
+
+                    } catch (Exception ex) {
+
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "Enter the date as MM-DD-YYYY.",
+                                "Refresh Error",
+                                JOptionPane.ERROR_MESSAGE
+                        );
+                    }
+                }
+        );
+
+
+        strengthArrangeBox.addActionListener(
+                e -> {
+
+                    if (
+                            weightTrainingTable.getRowSorter() == null
+                    ) {
+
+                        return;
+                    }
+
+
+                    @SuppressWarnings("unchecked")
+                    javax.swing.table.TableRowSorter<DefaultTableModel> sorter =
+                            (javax.swing.table.TableRowSorter<DefaultTableModel>)
+                                    weightTrainingTable.getRowSorter();
+
+
+                    String selected =
+                            (String)
+                                    strengthArrangeBox
+                                            .getSelectedItem();
+
+
+                    if (
+                            "A to Z".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                2,
+                                                SortOrder.ASCENDING
+                                        )
+                                )
+                        );
+
+                    } else if (
+                            "Z to A".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                2,
+                                                SortOrder.DESCENDING
+                                        )
+                                )
+                        );
+
+                    } else if (
+                            "Group by Equipment".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                3,
+                                                SortOrder.ASCENDING
+                                        ),
+                                        new RowSorter.SortKey(
+                                                2,
+                                                SortOrder.ASCENDING
+                                        )
+                                )
+                        );
+
+                    } else {
+
+                        sorter.setSortKeys(
+                                null
+                        );
+                    }
+                }
+        );
+
+
+        installStrengthDragReorder(
+                strengthArrangeBox
         );
 
 
@@ -3440,6 +7015,40 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        JButton copyButton =
+                new JButton(
+                        "Copy Hold Workout From Date"
+                );
+
+
+        JButton moveUpButton =
+                new JButton(
+                        "Move Up"
+                );
+
+
+        JButton moveDownButton =
+                new JButton(
+                        "Move Down"
+                );
+
+
+        JButton refreshButton =
+                new JButton(
+                        "Refresh Hold"
+                );
+
+
+        JComboBox<String> holdArrangeBox =
+                new JComboBox<>(
+                        new String[] {
+                                "Original Order",
+                                "A to Z",
+                                "Z to A"
+                        }
+                );
+
+
         buttonPanel.add(
                 editButton
         );
@@ -3447,6 +7056,38 @@ public class FitnessTrackerGUI extends JFrame {
 
         buttonPanel.add(
                 deleteButton
+        );
+
+
+        buttonPanel.add(
+                copyButton
+        );
+
+
+        buttonPanel.add(
+                moveUpButton
+        );
+
+
+        buttonPanel.add(
+                moveDownButton
+        );
+
+
+        buttonPanel.add(
+                refreshButton
+        );
+
+
+        buttonPanel.add(
+                new JLabel(
+                        "Arrange:"
+                )
+        );
+
+
+        buttonPanel.add(
+                holdArrangeBox
         );
 
 
@@ -3484,6 +7125,12 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        // Click any column header to sort ascending / descending.
+        holdTrainingTable.setAutoCreateRowSorter(
+                true
+        );
+
+
         holdTrainingTable.setSelectionMode(
                 ListSelectionModel.SINGLE_SELECTION
         );
@@ -3518,6 +7165,134 @@ public class FitnessTrackerGUI extends JFrame {
 
         deleteButton.addActionListener(
                 e -> deleteSelectedHoldTraining()
+        );
+
+
+        copyButton.addActionListener(
+                e -> copyHoldWorkout()
+        );
+
+
+        moveUpButton.addActionListener(
+                e -> moveSelectedHoldTraining(
+                        true,
+                        holdArrangeBox
+                )
+        );
+
+
+        moveDownButton.addActionListener(
+                e -> moveSelectedHoldTraining(
+                        false,
+                        holdArrangeBox
+                )
+        );
+
+
+        refreshButton.addActionListener(
+                e -> {
+
+                    try {
+
+                        LocalDate selectedDate =
+                                parseDate(
+                                        searchDateField
+                                                .getText()
+                                                .trim()
+                                );
+
+
+                        refreshHoldTrainingTableForDate(
+                                selectedDate
+                        );
+
+
+                        if (
+                                holdProgressPanel != null
+                        ) {
+
+                            holdProgressPanel
+                                    .loadExercises();
+                        }
+
+                    } catch (Exception ex) {
+
+                        JOptionPane.showMessageDialog(
+                                this,
+                                "Enter the date as MM-DD-YYYY.",
+                                "Refresh Error",
+                                JOptionPane.ERROR_MESSAGE
+                        );
+                    }
+                }
+        );
+
+
+        holdArrangeBox.addActionListener(
+                e -> {
+
+                    if (
+                            holdTrainingTable.getRowSorter() == null
+                    ) {
+
+                        return;
+                    }
+
+
+                    @SuppressWarnings("unchecked")
+                    javax.swing.table.TableRowSorter<DefaultTableModel> sorter =
+                            (javax.swing.table.TableRowSorter<DefaultTableModel>)
+                                    holdTrainingTable.getRowSorter();
+
+
+                    String selected =
+                            (String)
+                                    holdArrangeBox
+                                            .getSelectedItem();
+
+
+                    if (
+                            "A to Z".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                2,
+                                                SortOrder.ASCENDING
+                                        )
+                                )
+                        );
+
+                    } else if (
+                            "Z to A".equals(
+                                    selected
+                            )
+                    ) {
+
+                        sorter.setSortKeys(
+                                java.util.List.of(
+                                        new RowSorter.SortKey(
+                                                2,
+                                                SortOrder.DESCENDING
+                                        )
+                                )
+                        );
+
+                    } else {
+
+                        sorter.setSortKeys(
+                                null
+                        );
+                    }
+                }
+        );
+
+
+        installHoldDragReorder(
+                holdArrangeBox
         );
 
 
@@ -4211,7 +7986,9 @@ public class FitnessTrackerGUI extends JFrame {
 
                 workout.getSets(),
 
-                workout.getReps()
+                workout.getReps(),
+
+                workout.getArmPattern()
         };
 
 
@@ -4246,13 +8023,25 @@ public class FitnessTrackerGUI extends JFrame {
         }
 
 
+        int modelRow =
+                detailTable.convertRowIndexToModel(
+                        row
+                );
+
+
+        Object[] beforeSnapshot =
+                cardioSnapshot(
+                        modelRow
+                );
+
+
         try {
 
             int cardioId =
                     Integer.parseInt(
                             tableModel
                                     .getValueAt(
-                                            row,
+                                            modelRow,
                                             0
                                     )
                                     .toString()
@@ -4301,6 +8090,22 @@ public class FitnessTrackerGUI extends JFrame {
             if (
                     success
             ) {
+
+                Object[] afterSnapshot =
+                        new Object[] {
+                                cardioId,
+                                date,
+                                machine,
+                                minutes,
+                                calories
+                        };
+
+
+                recordCardioEdit(
+                        beforeSnapshot,
+                        afterSnapshot
+                );
+
 
                 refreshWorkoutTable(
                         date
@@ -4374,11 +8179,17 @@ public class FitnessTrackerGUI extends JFrame {
         }
 
 
+        int modelRow =
+                detailTable.convertRowIndexToModel(
+                        row
+                );
+
+
         int cardioId =
                 Integer.parseInt(
                         tableModel
                                 .getValueAt(
-                                        row,
+                                        modelRow,
                                         0
                                 )
                                 .toString()
@@ -4388,7 +8199,7 @@ public class FitnessTrackerGUI extends JFrame {
         String dateText =
                 tableModel
                         .getValueAt(
-                                row,
+                                modelRow,
                                 2
                         )
                         .toString();
@@ -4397,7 +8208,7 @@ public class FitnessTrackerGUI extends JFrame {
         String machine =
                 tableModel
                         .getValueAt(
-                                row,
+                                modelRow,
                                 3
                         )
                         .toString();
@@ -4438,6 +8249,28 @@ public class FitnessTrackerGUI extends JFrame {
                     parseDate(
                             dateText
                     );
+
+
+            int recoveryId =
+                    recoveryDAO
+                            .findLatestCardioRecoveryId(
+                                    cardioId
+                            );
+
+
+            if (
+                    recoveryId >= 0
+            ) {
+
+                recordCardioDelete(
+                        cardioId,
+                        recoveryId,
+                        date
+                );
+            }
+
+
+            refreshRecoveryTable();
 
 
             refreshWorkoutTable(
@@ -4820,6 +8653,19 @@ public class FitnessTrackerGUI extends JFrame {
             }
 
 
+            String armPattern =
+                    armPatternBox == null
+                            ? "Not Applicable"
+                            : (String)
+                            armPatternBox
+                                    .getSelectedItem();
+
+
+            workout.setArmPattern(
+                    armPattern
+            );
+
+
             if (
                     weightTrainingDAO
                             .saveWeightTraining(
@@ -4878,6 +8724,11 @@ public class FitnessTrackerGUI extends JFrame {
 
                 repsField.setText(
                         ""
+                );
+
+
+                armPatternBox.setSelectedItem(
+                        "Not Applicable"
                 );
 
 
@@ -5016,21 +8867,129 @@ public class FitnessTrackerGUI extends JFrame {
     // EDIT WEIGHT TRAINING
     // =========================================================
 
+    // =========================================================
+    // EDIT ONE OR MULTIPLE SELECTED WEIGHT-TRAINING ENTRIES
+    // =========================================================
+
     private void editSelectedWeightTraining() {
 
-        int row =
+        int[] selectedRows =
                 weightTrainingTable
-                        .getSelectedRow();
+                        .getSelectedRows();
 
 
         if (
-                row == -1
+                selectedRows.length == 0
         ) {
 
             JOptionPane.showMessageDialog(
                     this,
-                    "Select a weight-training entry first."
+                    "Select one or more weight-training entries first."
             );
+
+            return;
+        }
+
+
+        // Save database IDs first because the table can refresh
+        // after each edited entry.
+
+        List<Integer> detailIds =
+                new ArrayList<>();
+
+
+        for (
+                int row : selectedRows
+        ) {
+
+            detailIds.add(
+                    Integer.parseInt(
+                            weightTrainingTableModel
+                                    .getValueAt(
+                                            row,
+                                            0
+                                    )
+                                    .toString()
+                    )
+            );
+        }
+
+
+        for (
+                int detailId : detailIds
+        ) {
+
+            int currentRow =
+                    findWeightTrainingRowById(
+                            detailId
+                    );
+
+
+            if (
+                    currentRow >= 0
+            ) {
+
+                weightTrainingTable
+                        .setRowSelectionInterval(
+                                currentRow,
+                                currentRow
+                        );
+
+
+                editWeightTrainingRow(
+                        currentRow
+                );
+            }
+        }
+    }
+
+
+    // =========================================================
+    // FIND CURRENT TABLE ROW BY DATABASE ID
+    // =========================================================
+
+    private int findWeightTrainingRowById(
+            int detailId) {
+
+        for (
+                int row = 0;
+                row < weightTrainingTableModel.getRowCount();
+                row++
+        ) {
+
+            Object value =
+                    weightTrainingTableModel
+                            .getValueAt(
+                                    row,
+                                    0
+                            );
+
+
+            if (
+                    value != null
+                            &&
+                    Integer.parseInt(
+                            value.toString()
+                    ) == detailId
+            ) {
+
+                return row;
+            }
+        }
+
+
+        return -1;
+    }
+
+
+    private void editWeightTrainingRow(
+            int row) {
+
+        if (
+                row < 0
+                        ||
+                row >= weightTrainingTableModel.getRowCount()
+        ) {
 
             return;
         }
@@ -5044,6 +9003,12 @@ public class FitnessTrackerGUI extends JFrame {
                                         0
                                 )
                                 .toString()
+                );
+
+
+        Object[] beforeSnapshot =
+                strengthSnapshot(
+                        row
                 );
 
 
@@ -5187,6 +9152,40 @@ public class FitnessTrackerGUI extends JFrame {
                 );
 
 
+        JComboBox<String> armPatternEdit =
+                new JComboBox<>(
+                        new String[] {
+                                "Not Applicable",
+                                "Both Arms",
+                                "Both / Single / Both",
+                                "One Arm at a Time"
+                        }
+                );
+
+
+        Object existingArmPattern =
+                weightTrainingTableModel
+                        .getValueAt(
+                                row,
+                                12
+                        );
+
+
+        if (
+                existingArmPattern != null
+                        &&
+                !existingArmPattern
+                        .toString()
+                        .trim()
+                        .isEmpty()
+        ) {
+
+            armPatternEdit.setSelectedItem(
+                    existingArmPattern.toString()
+            );
+        }
+
+
         JPanel form =
                 new JPanel(
                         new GridLayout(
@@ -5305,6 +9304,18 @@ public class FitnessTrackerGUI extends JFrame {
 
         form.add(
                 repsEdit
+        );
+
+
+        form.add(
+                new JLabel(
+                        "Arm Pattern:"
+                )
+        );
+
+
+        form.add(
+                armPatternEdit
         );
 
 
@@ -5484,6 +9495,12 @@ public class FitnessTrackerGUI extends JFrame {
                                     .getSelectedItem();
 
 
+            String armPattern =
+                    (String)
+                            armPatternEdit
+                                    .getSelectedItem();
+
+
             boolean band =
                     "Resistance Band".equals(
                             equipment
@@ -5635,9 +9652,36 @@ public class FitnessTrackerGUI extends JFrame {
                                     reps,
                                     bandResistance,
                                     equipment,
-                                    assistanceWeight
+                                    assistanceWeight,
+                                    armPattern
                             )
             ) {
+
+                Object[] afterSnapshot =
+                        new Object[] {
+                                detailId,
+                                date,
+                                exercise,
+                                equipment,
+                                bandResistance == null
+                                        ? ""
+                                        : bandResistance,
+                                left,
+                                right,
+                                bar,
+                                total,
+                                assistanceWeight,
+                                sets,
+                                reps,
+                                armPattern
+                        };
+
+
+                recordStrengthEdit(
+                        beforeSnapshot,
+                        afterSnapshot
+                );
+
 
                 weightHistoryDateField.setText(
                         formatDate(
@@ -5693,78 +9737,552 @@ public class FitnessTrackerGUI extends JFrame {
 
     // =========================================================
 
-    private void deleteSelectedWeightTraining() {
+    // =========================================================
+    // COPY STRENGTH WORKOUT
+    // =========================================================
 
-        int row =
-                weightTrainingTable
-                        .getSelectedRow();
+    private void copyStrengthWorkout() {
+
+        String sourceText =
+                searchDateField == null
+                        ? formatDate(
+                                LocalDate.now()
+                        )
+                        : searchDateField
+                                .getText()
+                                .trim();
+
+
+        JTextField sourceDateField =
+                new JTextField(
+                        sourceText,
+                        12
+                );
+
+
+        JTextField targetDateField =
+                new JTextField(
+                        formatDate(
+                                LocalDate.now()
+                        ),
+                        12
+                );
+
+
+        JComboBox<String> targetPatternBox =
+                new JComboBox<>(
+                        new String[] {
+                                "Both Arms",
+                                "Both / Single / Both",
+                                "One Arm at a Time",
+                                "Not Applicable"
+                        }
+                );
+
+
+        try {
+
+            targetPatternBox.setSelectedItem(
+                    getDefaultArmPatternForDate(
+                            parseDate(
+                                    targetDateField
+                                            .getText()
+                            )
+                    )
+            );
+
+        } catch (Exception ignored) {
+
+            targetPatternBox.setSelectedItem(
+                    "Not Applicable"
+            );
+        }
+
+
+        targetDateField
+                .getDocument()
+                .addDocumentListener(
+                        new javax.swing.event.DocumentListener() {
+
+                            private void updatePattern() {
+
+                                try {
+
+                                    LocalDate targetDate =
+                                            parseDate(
+                                                    targetDateField
+                                                            .getText()
+                                                            .trim()
+                                            );
+
+
+                                    targetPatternBox.setSelectedItem(
+                                            getDefaultArmPatternForDate(
+                                                    targetDate
+                                            )
+                                    );
+
+                                } catch (Exception ignored) {
+
+                                    // Leave the user's current selection
+                                    // while the date is incomplete.
+                                }
+                            }
+
+
+                            @Override
+                            public void insertUpdate(
+                                    javax.swing.event.DocumentEvent e) {
+
+                                updatePattern();
+                            }
+
+
+                            @Override
+                            public void removeUpdate(
+                                    javax.swing.event.DocumentEvent e) {
+
+                                updatePattern();
+                            }
+
+
+                            @Override
+                            public void changedUpdate(
+                                    javax.swing.event.DocumentEvent e) {
+
+                                updatePattern();
+                            }
+                        }
+                );
+
+
+        JPanel form =
+                new JPanel(
+                        new GridLayout(
+                                0,
+                                2,
+                                8,
+                                8
+                        )
+                );
+
+
+        form.add(
+                new JLabel(
+                        "Source Date:"
+                )
+        );
+
+        form.add(
+                sourceDateField
+        );
+
+
+        form.add(
+                new JLabel(
+                        "Target Date:"
+                )
+        );
+
+        form.add(
+                targetDateField
+        );
+
+
+        form.add(
+                new JLabel(
+                        "Target Arm Pattern:"
+                )
+        );
+
+        form.add(
+                targetPatternBox
+        );
+
+
+        int choice =
+                JOptionPane.showConfirmDialog(
+                        this,
+                        form,
+                        "Copy Strength Workout",
+                        JOptionPane.OK_CANCEL_OPTION,
+                        JOptionPane.PLAIN_MESSAGE
+                );
 
 
         if (
-                row == -1
+                choice != JOptionPane.OK_OPTION
+        ) {
+
+            return;
+        }
+
+
+        try {
+
+            LocalDate sourceDate =
+                    parseDate(
+                            sourceDateField
+                                    .getText()
+                                    .trim()
+                    );
+
+
+            LocalDate targetDate =
+                    parseDate(
+                            targetDateField
+                                    .getText()
+                                    .trim()
+                    );
+
+
+            if (
+                    sourceDate.equals(
+                            targetDate
+                    )
+            ) {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Source date and target date must be different.",
+                        "Copy Workout",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                return;
+            }
+
+
+            String targetArmPattern =
+                    (String)
+                            targetPatternBox
+                                    .getSelectedItem();
+
+
+            List<WeightTraining> sourceWorkout =
+                    weightTrainingDAO
+                            .getWeightTrainingByDate(
+                                    sourceDate
+                            );
+
+
+            if (
+                    sourceWorkout.isEmpty()
+            ) {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "No strength-training workout was found for "
+                                +
+                        formatDate(
+                                sourceDate
+                        )
+                                +
+                        ".",
+                        "Copy Workout",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                return;
+            }
+
+
+            List<WeightTraining> targetWorkout =
+                    weightTrainingDAO
+                            .getWeightTrainingByDate(
+                                    targetDate
+                            );
+
+
+            if (
+                    !targetWorkout.isEmpty()
+            ) {
+
+                int overwriteChoice =
+                        JOptionPane.showConfirmDialog(
+                                this,
+                                "Strength-training entries already exist for "
+                                        +
+                                formatDate(
+                                        targetDate
+                                )
+                                        +
+                                ".\n\n"
+                                        +
+                                "Copying will ADD another copy of the source workout.\n"
+                                        +
+                                "Continue?",
+                                "Target Date Already Has Training",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.WARNING_MESSAGE
+                        );
+
+
+                if (
+                        overwriteChoice != JOptionPane.YES_OPTION
+                ) {
+
+                    return;
+                }
+            }
+
+
+            boolean copied =
+                    weightTrainingDAO
+                            .copyWorkout(
+                                    sourceDate,
+                                    targetDate,
+                                    targetArmPattern
+                            );
+
+
+            if (
+                    copied
+            ) {
+
+                searchDateField.setText(
+                        formatDate(
+                                targetDate
+                        )
+                );
+
+
+                weightHistoryDateField.setText(
+                        formatDate(
+                                targetDate
+                        )
+                );
+
+
+                refreshWeightTrainingTableForDate(
+                        targetDate
+                );
+
+
+                weightProgressPanel.loadExercises();
+
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Strength workout copied successfully!\n\n"
+                                +
+                        formatDate(
+                                sourceDate
+                        )
+                                +
+                        "  →  "
+                                +
+                        formatDate(
+                                targetDate
+                        )
+                                +
+                        "\nTarget arm pattern: "
+                                +
+                        targetArmPattern,
+                        "Workout Copied",
+                        JOptionPane.INFORMATION_MESSAGE
+                );
+
+            } else {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "The strength workout could not be copied.",
+                        "Copy Workout Error",
+                        JOptionPane.ERROR_MESSAGE
+                );
+            }
+
+
+        } catch (DateTimeParseException e) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Enter both dates as MM-DD-YYYY.",
+                    "Date Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+
+        } catch (Exception e) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not copy the strength workout.\n\n"
+                            +
+                    "Error: "
+                            +
+                    e.getMessage(),
+                    "Copy Workout Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+
+
+            e.printStackTrace();
+        }
+    }
+
+
+    // =========================================================
+    // DEFAULT ARM PATTERN FOR TARGET DAY
+    // =========================================================
+
+    private String getDefaultArmPatternForDate(
+            LocalDate date) {
+
+        if (
+                date == null
+        ) {
+
+            return "Not Applicable";
+        }
+
+
+        switch (
+                date.getDayOfWeek()
+        ) {
+
+            case MONDAY:
+
+                return "Both Arms";
+
+
+            case WEDNESDAY:
+
+                return "Both / Single / Both";
+
+
+            case FRIDAY:
+
+                return "One Arm at a Time";
+
+
+            default:
+
+                return "Not Applicable";
+        }
+    }
+
+
+    private void deleteSelectedWeightTraining() {
+
+        int[] selectedRows =
+                weightTrainingTable
+                        .getSelectedRows();
+
+
+        if (
+                selectedRows.length == 0
         ) {
 
             JOptionPane.showMessageDialog(
                     this,
-                    "Select a weight-training entry first."
+                    "Select one or more weight-training entries first."
             );
 
             return;
         }
 
 
-        int weightId =
-                Integer.parseInt(
-                        weightTrainingTableModel
-                                .getValueAt(
-                                        row,
-                                        0
-                                )
-                                .toString()
-                );
+        List<Integer> weightIds =
+                new ArrayList<>();
 
 
-        String date =
-                weightTrainingTableModel
-                        .getValueAt(
-                                row,
-                                1
-                        )
-                        .toString();
+        LocalDate deletedDate =
+                null;
 
 
-        String exercise =
-                weightTrainingTableModel
-                        .getValueAt(
-                                row,
-                                2
-                        )
-                        .toString();
+        StringBuilder exercises =
+                new StringBuilder();
 
 
-        String total =
-                weightTrainingTableModel
-                        .getValueAt(
-                                row,
-                                6
-                        )
-                        .toString();
+        for (
+                int row : selectedRows
+        ) {
+
+            int modelRow =
+                    weightTrainingTable.convertRowIndexToModel(
+                            row
+                    );
+
+
+            int weightId =
+                    Integer.parseInt(
+                            weightTrainingTableModel
+                                    .getValueAt(
+                                            modelRow,
+                                            0
+                                    )
+                                    .toString()
+                    );
+
+
+            if (
+                    deletedDate == null
+            ) {
+
+                deletedDate =
+                        parseDate(
+                                weightTrainingTableModel
+                                        .getValueAt(
+                                                modelRow,
+                                                1
+                                        )
+                                        .toString()
+                        );
+            }
+
+
+            String exercise =
+                    weightTrainingTableModel
+                            .getValueAt(
+                                    modelRow,
+                                    2
+                            )
+                            .toString();
+
+
+            weightIds.add(
+                    weightId
+            );
+
+
+            exercises
+                    .append("• ")
+                    .append(exercise)
+                    .append("\n");
+        }
+
+
+        String message;
+
+
+        if (
+                selectedRows.length == 1
+        ) {
+
+            message =
+                    "Delete this strength-training entry?\n\n"
+                            +
+                    exercises;
+
+        } else {
+
+            message =
+                    "Delete these "
+                            +
+                    selectedRows.length
+                            +
+                    " strength-training entries?\n\n"
+                            +
+                    exercises;
+        }
 
 
         int choice =
                 JOptionPane.showConfirmDialog(
                         this,
-                        "Delete this weight-training entry?\n\n"
-                                + "Date: "
-                                + date
-                                + "\n"
-                                + "Exercise: "
-                                + exercise
-                                + "\n"
-                                + "Total Weight: "
-                                + total
-                                + " lbs",
-                        "Delete Weight Training",
+                        message,
+                        "Delete Strength Training",
                         JOptionPane.YES_NO_OPTION,
                         JOptionPane.WARNING_MESSAGE
                 );
@@ -5778,26 +10296,161 @@ public class FitnessTrackerGUI extends JFrame {
         }
 
 
-        if (
-                weightTrainingDAO
-                        .deleteWeightTraining(
-                                weightId
-                        )
+        int deletedCount =
+                0;
+
+
+        int failedCount =
+                0;
+
+
+        for (
+                int weightId : weightIds
         ) {
 
+            if (
+                    weightTrainingDAO
+                            .deleteWeightTraining(
+                                    weightId
+                            )
+            ) {
+
+                deletedCount++;
+
+            } else {
+
+                failedCount++;
+            }
+        }
+
+
+        List<Integer> recoveryIds =
+                new ArrayList<>();
+
+
+        if (
+                deletedCount == weightIds.size()
+        ) {
+
+            for (
+                    int weightId : weightIds
+            ) {
+
+                int recoveryId =
+                        recoveryDAO
+                                .findLatestWeightRecoveryId(
+                                        weightId
+                                );
+
+
+                if (
+                        recoveryId >= 0
+                ) {
+
+                    recoveryIds.add(
+                            recoveryId
+                    );
+                }
+            }
+
+
+            if (
+                    recoveryIds.size()
+                            ==
+                    weightIds.size()
+            ) {
+
+                recordStrengthDelete(
+                        new ArrayList<>(
+                                weightIds
+                        ),
+                        recoveryIds,
+                        deletedDate
+                );
+            }
+        }
+
+
+        refreshRecoveryTable();
+
+
+        LocalDate refreshDate =
+                null;
+
+
+        try {
+
+            if (
+                    searchDateField != null
+                            &&
+                    !searchDateField
+                            .getText()
+                            .trim()
+                            .isEmpty()
+            ) {
+
+                refreshDate =
+                        parseDate(
+                                searchDateField
+                                        .getText()
+                                        .trim()
+                        );
+            }
+
+        } catch (Exception ignored) {
+
+        }
+
+
+        if (
+                refreshDate != null
+        ) {
+
+            refreshWeightTrainingTableForDate(
+                    refreshDate
+            );
+
+        } else {
+
             refreshWeightTrainingTable();
+        }
 
 
-            weightProgressPanel.loadExercises();
+        weightProgressPanel
+                .loadExercises();
 
+
+        if (
+                failedCount == 0
+        ) {
 
             JOptionPane.showMessageDialog(
                     this,
-                    "Weight-training entry deleted successfully!"
+                    deletedCount
+                            +
+                    (
+                            deletedCount == 1
+                                    ? " strength-training entry deleted successfully!"
+                                    : " strength-training entries deleted successfully!"
+                    )
+            );
+
+        } else {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    deletedCount
+                            +
+                    " entries deleted.\n"
+                            +
+                    failedCount
+                            +
+                    " entries could not be deleted.",
+                    "Delete Strength Training",
+                    JOptionPane.WARNING_MESSAGE
             );
         }
     }
-
 
 
     // =========================================================
@@ -6205,6 +10858,320 @@ public class FitnessTrackerGUI extends JFrame {
     // EDIT HOLD TRAINING
     // =========================================================
 
+    // =========================================================
+    // COPY HOLD WORKOUT FROM DATE
+    // =========================================================
+
+    private void copyHoldWorkout() {
+
+        String sourceText =
+                searchDateField == null
+                        ? formatDate(
+                                LocalDate.now()
+                        )
+                        : searchDateField
+                                .getText()
+                                .trim();
+
+
+        JTextField sourceDateField =
+                new JTextField(
+                        sourceText,
+                        12
+                );
+
+
+        JTextField targetDateField =
+                new JTextField(
+                        formatDate(
+                                LocalDate.now()
+                        ),
+                        12
+                );
+
+
+        JPanel form =
+                new JPanel(
+                        new GridLayout(
+                                0,
+                                2,
+                                8,
+                                8
+                        )
+                );
+
+
+        form.add(
+                new JLabel(
+                        "Source Date:"
+                )
+        );
+
+
+        form.add(
+                sourceDateField
+        );
+
+
+        form.add(
+                new JLabel(
+                        "Target Date:"
+                )
+        );
+
+
+        form.add(
+                targetDateField
+        );
+
+
+        int choice =
+                JOptionPane.showConfirmDialog(
+                        this,
+                        form,
+                        "Copy Hold Workout",
+                        JOptionPane.OK_CANCEL_OPTION,
+                        JOptionPane.PLAIN_MESSAGE
+                );
+
+
+        if (
+                choice != JOptionPane.OK_OPTION
+        ) {
+
+            return;
+        }
+
+
+        try {
+
+            LocalDate sourceDate =
+                    parseDate(
+                            sourceDateField
+                                    .getText()
+                                    .trim()
+                    );
+
+
+            LocalDate targetDate =
+                    parseDate(
+                            targetDateField
+                                    .getText()
+                                    .trim()
+                    );
+
+
+            if (
+                    sourceDate.equals(
+                            targetDate
+                    )
+            ) {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "Source date and target date must be different.",
+                        "Copy Hold Workout",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                return;
+            }
+
+
+            List<HoldTraining> sourceWorkout =
+                    holdTrainingDAO
+                            .getHoldTrainingByDate(
+                                    sourceDate
+                            );
+
+
+            if (
+                    sourceWorkout.isEmpty()
+            ) {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        "No hold-training workout was found for "
+                                +
+                        formatDate(
+                                sourceDate
+                        )
+                                +
+                        ".",
+                        "Copy Hold Workout",
+                        JOptionPane.WARNING_MESSAGE
+                );
+
+                return;
+            }
+
+
+            List<HoldTraining> targetWorkout =
+                    holdTrainingDAO
+                            .getHoldTrainingByDate(
+                                    targetDate
+                            );
+
+
+            if (
+                    !targetWorkout.isEmpty()
+            ) {
+
+                int continueChoice =
+                        JOptionPane.showConfirmDialog(
+                                this,
+                                "Hold-training entries already exist for "
+                                        +
+                                formatDate(
+                                        targetDate
+                                )
+                                        +
+                                ".\n\n"
+                                        +
+                                "Copying will ADD another copy of the source hold workout.\n"
+                                        +
+                                "Continue?",
+                                "Target Date Already Has Hold Training",
+                                JOptionPane.YES_NO_OPTION,
+                                JOptionPane.WARNING_MESSAGE
+                        );
+
+
+                if (
+                        continueChoice != JOptionPane.YES_OPTION
+                ) {
+
+                    return;
+                }
+            }
+
+
+            int copiedCount =
+                    0;
+
+
+            int failedCount =
+                    0;
+
+
+            for (
+                    HoldTraining source : sourceWorkout
+            ) {
+
+                HoldTraining copy =
+                        new HoldTraining(
+                                targetDate,
+                                source.getExercise(),
+                                source.getMinutes(),
+                                source.getSeconds(),
+                                source.getSets()
+                        );
+
+
+                if (
+                        holdTrainingDAO
+                                .saveHoldTraining(
+                                        copy
+                                )
+                ) {
+
+                    copiedCount++;
+
+                } else {
+
+                    failedCount++;
+                }
+            }
+
+
+            searchDateField.setText(
+                    formatDate(
+                            targetDate
+                    )
+            );
+
+
+            refreshHoldTrainingTableForDate(
+                    targetDate
+            );
+
+
+            holdProgressPanel
+                    .loadExercises();
+
+
+            if (
+                    failedCount == 0
+            ) {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        copiedCount
+                                +
+                        (
+                                copiedCount == 1
+                                        ? " hold-training entry copied successfully!\n\n"
+                                        : " hold-training entries copied successfully!\n\n"
+                        )
+                                +
+                        formatDate(
+                                sourceDate
+                        )
+                                +
+                        "  →  "
+                                +
+                        formatDate(
+                                targetDate
+                        ),
+                        "Hold Workout Copied",
+                        JOptionPane.INFORMATION_MESSAGE
+                );
+
+            } else {
+
+                JOptionPane.showMessageDialog(
+                        this,
+                        copiedCount
+                                +
+                        " hold-training entries copied.\n"
+                                +
+                        failedCount
+                                +
+                        " entries could not be copied.",
+                        "Copy Hold Workout",
+                        JOptionPane.WARNING_MESSAGE
+                );
+            }
+
+
+        } catch (DateTimeParseException e) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Enter both dates as MM-DD-YYYY.",
+                    "Date Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+
+        } catch (Exception e) {
+
+            JOptionPane.showMessageDialog(
+                    this,
+                    "Could not copy the hold workout.\n\n"
+                            +
+                    "Error: "
+                            +
+                    e.getMessage(),
+                    "Copy Hold Workout Error",
+                    JOptionPane.ERROR_MESSAGE
+            );
+
+
+            e.printStackTrace();
+        }
+    }
+
+
     private void editSelectedHoldTraining() {
 
         int row =
@@ -6225,14 +11192,26 @@ public class FitnessTrackerGUI extends JFrame {
         }
 
 
+        int modelRow =
+                holdTrainingTable.convertRowIndexToModel(
+                        row
+                );
+
+
         int detailId =
                 Integer.parseInt(
                         holdTrainingTableModel
                                 .getValueAt(
-                                        row,
+                                        modelRow,
                                         0
                                 )
                                 .toString()
+                );
+
+
+        Object[] beforeSnapshot =
+                holdSnapshot(
+                        modelRow
                 );
 
 
@@ -6457,6 +11436,23 @@ public class FitnessTrackerGUI extends JFrame {
                             )
             ) {
 
+                Object[] afterSnapshot =
+                        new Object[] {
+                                detailId,
+                                date,
+                                exercise,
+                                minutes,
+                                seconds,
+                                sets
+                        };
+
+
+                recordHoldEdit(
+                        beforeSnapshot,
+                        afterSnapshot
+                );
+
+
                 searchDateField.setText(
                         formatDate(
                                 date
@@ -6526,11 +11522,17 @@ public class FitnessTrackerGUI extends JFrame {
         }
 
 
+        int modelRow =
+                holdTrainingTable.convertRowIndexToModel(
+                        row
+                );
+
+
         int detailId =
                 Integer.parseInt(
                         holdTrainingTableModel
                                 .getValueAt(
-                                        row,
+                                        modelRow,
                                         0
                                 )
                                 .toString()
@@ -6540,7 +11542,7 @@ public class FitnessTrackerGUI extends JFrame {
         String date =
                 holdTrainingTableModel
                         .getValueAt(
-                                row,
+                                modelRow,
                                 1
                         )
                         .toString();
@@ -6549,7 +11551,7 @@ public class FitnessTrackerGUI extends JFrame {
         String exercise =
                 holdTrainingTableModel
                         .getValueAt(
-                                row,
+                                modelRow,
                                 2
                         )
                         .toString();
@@ -6558,7 +11560,7 @@ public class FitnessTrackerGUI extends JFrame {
         String total =
                 holdTrainingTableModel
                         .getValueAt(
-                                row,
+                                modelRow,
                                 6
                         )
                         .toString();
@@ -6597,7 +11599,37 @@ public class FitnessTrackerGUI extends JFrame {
                         )
         ) {
 
-            refreshHoldTrainingTable();
+            LocalDate deletedDate =
+                    parseDate(
+                            date
+                    );
+
+
+            int recoveryId =
+                    recoveryDAO
+                            .findLatestHoldRecoveryId(
+                                    detailId
+                            );
+
+
+            if (
+                    recoveryId >= 0
+            ) {
+
+                recordHoldDelete(
+                        detailId,
+                        recoveryId,
+                        deletedDate
+                );
+            }
+
+
+            refreshRecoveryTable();
+
+
+            refreshHoldTrainingTableForDate(
+                    deletedDate
+            );
 
 
             holdProgressPanel.loadExercises();

@@ -21,6 +21,9 @@ public class WeightTraining {
 
     private double assistanceWeight;
 
+    private String armPattern =
+            "Not Applicable";
+
 
     // =========================================================
     // STANDARD WEIGHTS
@@ -71,6 +74,9 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 0.0;
+
+        this.armPattern =
+                "Not Applicable";
     }
 
 
@@ -117,6 +123,9 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 0.0;
+
+        this.armPattern =
+                "Not Applicable";
     }
 
 
@@ -162,6 +171,9 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 0.0;
+
+        this.armPattern =
+                "Not Applicable";
     }
 
 
@@ -212,6 +224,9 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 0.0;
+
+        this.armPattern =
+                "Not Applicable";
     }
 
 
@@ -260,6 +275,9 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 assistanceWeight;
+
+        this.armPattern =
+                "Not Applicable";
     }
 
 
@@ -280,7 +298,8 @@ public class WeightTraining {
             int reps,
             String bandResistance,
             String equipment,
-            double assistanceWeight) {
+            double assistanceWeight,
+            String armPattern) {
 
         this.detailId =
                 detailId;
@@ -336,6 +355,62 @@ public class WeightTraining {
 
         this.assistanceWeight =
                 assistanceWeight;
+
+
+        if (
+                armPattern == null
+                        ||
+                armPattern
+                        .trim()
+                        .isEmpty()
+        ) {
+
+            this.armPattern =
+                    "Not Applicable";
+
+        } else {
+
+            this.armPattern =
+                    armPattern;
+        }
+    }
+
+
+    // =========================================================
+    // DATABASE ENTRY - BACKWARD COMPATIBILITY
+    // =========================================================
+
+    public WeightTraining(
+            int detailId,
+            int weightWorkoutId,
+            LocalDate workoutDate,
+            String exercise,
+            double leftWeight,
+            double rightWeight,
+            double barWeight,
+            double totalWeight,
+            int sets,
+            int reps,
+            String bandResistance,
+            String equipment,
+            double assistanceWeight) {
+
+        this(
+                detailId,
+                weightWorkoutId,
+                workoutDate,
+                exercise,
+                leftWeight,
+                rightWeight,
+                barWeight,
+                totalWeight,
+                sets,
+                reps,
+                bandResistance,
+                equipment,
+                assistanceWeight,
+                "Not Applicable"
+        );
     }
 
 
@@ -432,6 +507,49 @@ public class WeightTraining {
     public double getAssistanceWeight() {
 
         return assistanceWeight;
+    }
+
+
+    // =========================================================
+    // ARM PATTERN
+    // =========================================================
+
+    public String getArmPattern() {
+
+        if (
+                armPattern == null
+                        ||
+                armPattern
+                        .trim()
+                        .isEmpty()
+        ) {
+
+            return "Not Applicable";
+        }
+
+        return armPattern;
+    }
+
+
+    public void setArmPattern(
+            String armPattern) {
+
+        if (
+                armPattern == null
+                        ||
+                armPattern
+                        .trim()
+                        .isEmpty()
+        ) {
+
+            this.armPattern =
+                    "Not Applicable";
+
+        } else {
+
+            this.armPattern =
+                    armPattern;
+        }
     }
 
 
